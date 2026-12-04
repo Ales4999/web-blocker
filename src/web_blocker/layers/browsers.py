@@ -2,7 +2,7 @@
 
 Browser families are data: a table maps a config key to a bundle id. Each enabled browser gets one
 com.apple.ManagedClient.preferences payload in a single System-scope profile, so the human approves
-once. This module covers the Firefox family; the Chromium family joins the same profile in S3.
+once. Families: Firefox (WebsiteFilter, DNSOverHTTPS) and Chromium (URLBlocklist, DnsOverHttps*).
 """
 
 from __future__ import annotations
@@ -20,6 +20,12 @@ FIREFOX_FAMILY = {
     "firefox": "org.mozilla.firefox",
     "librewolf": "io.gitlab.librewolf-community",
     "zen": "app.zen-browser.zen",
+}
+CHROMIUM_FAMILY = {
+    "arc": "company.thebrowser.Browser",
+    "brave": "com.brave.Browser",
+    "chrome": "com.google.Chrome",
+    "edge": "com.microsoft.Edge",
 }
 DOH_PRESETS = {"cloudflare-family": "https://family.cloudflare-dns.com/dns-query"}
 
@@ -57,6 +63,19 @@ def firefox_prefs(plan: BlockPlan) -> dict[str, Any]:
     return prefs
 
 
+def chromium_prefs(plan: BlockPlan) -> dict[str, Any]:
+    """Chromium policies (D2 keys). URL filters match a host, its subdomains and a path prefix."""
+    prefs: dict[str, Any] = {
+        "URLBlocklist": sorted({*plan.block_domains, *plan.block_urls}),
+        "URLAllowlist": sorted(plan.allow_domains),
+    }
+    url = doh_url(plan.dns_provider)
+    if url is not None:
+        prefs["DnsOverHttpsMode"] = "secure"
+        prefs["DnsOverHttpsTemplates"] = url
+    return prefs
+
+
 def _payloads(plan: BlockPlan) -> dict[str, tuple[str, dict[str, Any]]]:
     """Enabled browsers as {bundle_id: (config key, forced prefs)}, sorted by bundle id."""
     out: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -64,6 +83,10 @@ def _payloads(plan: BlockPlan) -> dict[str, tuple[str, dict[str, Any]]]:
         prefs = firefox_prefs(plan)
         for key in plan.firefox:
             out[FIREFOX_FAMILY[key]] = (key, prefs)
+    if plan.chromium:
+        prefs = chromium_prefs(plan)
+        for key in plan.chromium:
+            out[CHROMIUM_FAMILY[key]] = (key, prefs)
     return dict(sorted(out.items()))
 
 

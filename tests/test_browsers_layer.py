@@ -8,7 +8,12 @@ import pytest
 from web_blocker.config import parse_config
 from web_blocker.identifiers import payload_uuid
 from web_blocker.layers import Check
-from web_blocker.layers.browsers import FIREFOX_FAMILY, PROFILE_FILE, BrowsersLayer
+from web_blocker.layers.browsers import (
+    CHROMIUM_FAMILY,
+    FIREFOX_FAMILY,
+    PROFILE_FILE,
+    BrowsersLayer,
+)
 from web_blocker.plan import PRESET_NAMES, BlockPlan, compile_plan
 
 GOLDEN = Path(__file__).parent / "golden" / "web-blocker-browsers.mobileconfig"
@@ -22,13 +27,14 @@ def plan_of(
     firefox: tuple[str, ...] = ("zen",),
     dns: str = "cloudflare-family",
     presets: tuple[str, ...] = (),
+    chromium: tuple[str, ...] = (),
 ) -> BlockPlan:
     return compile_plan(
         parse_config(
             {
                 "schema": 1,
                 "dns": {"provider": dns},
-                "layers": {"firefox": list(firefox), "chromium": []},
+                "layers": {"firefox": list(firefox), "chromium": list(chromium)},
                 "block": {"domains": list(domains), "urls": list(urls), "presets": list(presets)},
                 "allow": {"domains": list(allow)},
             }
@@ -147,9 +153,16 @@ def test_only_enabled_browsers_get_payloads() -> None:
 
 def test_generate_matches_golden_for_all_presets() -> None:
     plan = plan_of(
-        presets=PRESET_NAMES, allow=ORIGIN_ALLOW, firefox=("zen", "firefox", "librewolf")
+        presets=PRESET_NAMES,
+        allow=ORIGIN_ALLOW,
+        firefox=tuple(FIREFOX_FAMILY),
+        chromium=tuple(CHROMIUM_FAMILY),
     )
     [artifact] = BrowsersLayer().generate(plan)
+    bundles = [
+        next(iter(p["PayloadContent"])) for p in plistlib.loads(artifact.content)["PayloadContent"]
+    ]
+    assert bundles == sorted([*FIREFOX_FAMILY.values(), *CHROMIUM_FAMILY.values()])
     assert artifact.content == GOLDEN.read_bytes()
     assert b"/Users/" not in artifact.content
 
@@ -233,3 +246,75 @@ def test_verify_missing_and_drifted() -> None:
 
 def test_verify_empty_without_browsers() -> None:
     assert BrowsersLayer().verify(plan_of(firefox=()), FakeProbe()) == []
+
+
+# --- Chromium family (spec 0004) ---
+
+CHROME = "com.google.Chrome"
+
+
+def chrome_prefs(**kw: Any) -> dict[str, Any]:
+    return prefs_of(plan_of(firefox=(), chromium=("chrome",), **kw), CHROME)
+
+
+def test_chromium_domain_url_and_allow_rules() -> None:
+    prefs = chrome_prefs(
+        domains=("b.com", "a.com"), urls=("d.com/p/q", "a.com"), allow=("x.d.com",)
+    )
+    assert prefs["URLBlocklist"] == ["a.com", "b.com", "d.com/p/q"]
+    assert prefs["URLAllowlist"] == ["x.d.com"]
+
+
+def test_chromium_allowlist_present_when_empty() -> None:
+    assert chrome_prefs(domains=("d.com",))["URLAllowlist"] == []
+
+
+@pytest.mark.parametrize(
+    ("provider", "url"),
+    [
+        ("cloudflare-family", CF_FAMILY),
+        ("https://dns.example/dns-query", "https://dns.example/dns-query"),
+    ],
+)
+def test_chromium_doh_secure(provider: str, url: str) -> None:
+    prefs = chrome_prefs(domains=("d.com",), dns=provider)
+    assert prefs["DnsOverHttpsMode"] == "secure"
+    assert prefs["DnsOverHttpsTemplates"] == url
+
+
+def test_chromium_doh_none_emits_no_doh_keys() -> None:
+    prefs = chrome_prefs(domains=("d.com",), dns="none")
+    assert "DnsOverHttpsMode" not in prefs and "DnsOverHttpsTemplates" not in prefs
+
+
+def test_chromium_only_profile_and_identifiers() -> None:
+    plan = plan_of(domains=("d.com",), firefox=(), chromium=("chrome",))
+    [payload] = profile_of(plan)["PayloadContent"]
+    assert list(payload["PayloadContent"]) == [CHROME]
+    assert payload["PayloadIdentifier"] == f"local.web-blocker.browsers.{CHROME}"
+    assert payload["PayloadUUID"] == payload_uuid(payload["PayloadIdentifier"])
+
+
+def test_no_artifact_without_any_browser() -> None:
+    assert BrowsersLayer().generate(plan_of(domains=("d.com",), firefox=(), chromium=())) == []
+
+
+def test_rev3_presets_cover_origin_domains_in_chromium() -> None:
+    blocklist = set(chrome_prefs(presets=PRESET_NAMES, allow=ORIGIN_ALLOW)["URLBlocklist"])
+    origin_hosts = {
+        p.removeprefix("*://").removeprefix("*.").split("/")[0] for p in ORIGIN_REV3_BLOCK
+    }
+    assert origin_hosts <= blocklist
+    assert "amazon.com/gp/video" in blocklist
+
+
+def test_verify_chromium_landed_missing_drifted() -> None:
+    plan = plan_of(domains=("d.com",), firefox=(), chromium=("chrome", "brave", "edge"))
+    good = prefs_of(plan, CHROME)
+    drifted = {**good, "DnsOverHttpsMode": "automatic"}
+    probe = FakeProbe({CHROME: good, CHROMIUM_FAMILY["brave"]: drifted})
+    checks = by_name(BrowsersLayer().verify(plan, probe))
+    assert checks["policy landed: chrome"].ok
+    assert not checks["policy landed: brave"].ok
+    assert "DnsOverHttpsMode" in checks["policy landed: brave"].detail
+    assert "no managed preferences" in checks["policy landed: edge"].detail
