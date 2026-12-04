@@ -1,0 +1,4 @@
+# Piracy mirrors rotate often: best effort. For broader coverage use [import] (StevenBlack lists).
+domains = ["123movies.net", "123moviesfree.net", "fmovies.to", "soap2day.to", "hianime.to"]
+hosts_extra = []
+urls = []

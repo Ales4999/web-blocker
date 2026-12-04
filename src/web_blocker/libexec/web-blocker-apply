@@ -1,0 +1,151 @@
+#!/bin/bash
+# web-blocker-apply: install, remove or report the web-blocker block in /etc/hosts.
+#
+# Runs as root (ADR-0001 D3). It reads only data, never code: every input line must match
+# LINE_RE, and nothing from the input is echoed or evaluated. Exit codes:
+#   0 ok · 2 usage or missing input · 3 invalid input · 4 hosts file in an unsafe state
+#
+# Test mode: when run as a non-root user with WEB_BLOCKER_TEST_HOSTS set, it edits that file
+# instead and skips root-only steps (owner check, chflags, DNS flush). Root ignores the variable.
+set -euo pipefail
+umask 022
+export LC_ALL=C
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+readonly START='# >>> web-blocker'
+readonly END='# <<< web-blocker'
+readonly MAX_LINES=200000
+readonly LINE_RE='^(0\.0\.0\.0|::) [a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+
+if [[ $(id -u) -ne 0 && -n "${WEB_BLOCKER_TEST_HOSTS:-}" ]]; then
+  readonly TEST_MODE=1 HOSTS=$WEB_BLOCKER_TEST_HOSTS
+  TMP_DIR=$(dirname "$HOSTS")
+else
+  readonly TEST_MODE=0 HOSTS=/etc/hosts
+  TMP_DIR=/tmp
+fi
+readonly BACKUP="$HOSTS.before-web-blocker" TMP_DIR
+
+TMP_FILES=()
+cleanup() { rm -f "${TMP_FILES[@]+"${TMP_FILES[@]}"}"; }
+trap cleanup EXIT
+
+die() {
+  echo "web-blocker-apply: $2" >&2
+  exit "$1"
+}
+
+usage() { die 2 "usage: web-blocker-apply apply <hosts-block.txt> | remove | status"; }
+
+new_tmp() {
+  local f
+  f=$(mktemp "$TMP_DIR/web-blocker.XXXXXX")
+  TMP_FILES+=("$f")
+  echo "$f"
+}
+
+require_root() {
+  [[ $TEST_MODE -eq 1 || $(id -u) -eq 0 ]] || die 2 "must run as root (sudo)"
+}
+
+check_hosts_file() {
+  [[ -f $HOSTS && ! -L $HOSTS ]] || die 4 "$HOSTS is not a regular file"
+  if [[ $TEST_MODE -eq 0 ]]; then
+    [[ $(stat -f '%Su:%Sg' "$HOSTS") == root:wheel ]] || die 4 "$HOSTS is not owned by root:wheel"
+    (((8#$(stat -f '%Lp' "$HOSTS") & 8#022) == 0)) || die 4 "$HOSTS is group- or world-writable"
+  fi
+}
+
+# Zero or one START...END pair, in that order; anything else is left for a human to fix.
+check_markers() {
+  awk -v s="$START" -v e="$END" '
+    $0 == s { ns++; if (ne) bad = 1 }
+    $0 == e { ne++; if (!ns) bad = 1 }
+    END { if (ns > 1 || ne > 1 || ns != ne) bad = 1; exit bad }
+  ' "$HOSTS" || die 4 "unbalanced or duplicate web-blocker markers in $HOSTS; fix by hand"
+}
+
+strip_block() {
+  awk -v s="$START" -v e="$END" '$0 == s { skip = 1; next } $0 == e { skip = 0; next } !skip' "$HOSTS"
+}
+
+# Copy the caller's file first (so it cannot change after validation), then validate the copy.
+read_input() {
+  local src=$1 copy bad
+  [[ -f $src && -r $src ]] || die 2 "input file not found or not readable"
+  copy=$(new_tmp)
+  awk '{ print }' "$src" >"$copy"
+  [[ $(wc -l <"$copy") -le $MAX_LINES ]] || die 3 "input has more than $MAX_LINES lines"
+  bad=$(grep -Evc "$LINE_RE" "$copy" || true)
+  [[ $bad -eq 0 ]] || die 3 "input has $bad invalid line(s); nothing changed"
+  awk '{ n = split($2, label, "."); if (length($2) > 253) bad = 1
+         for (i = 1; i <= n; i++) if (length(label[i]) > 63) bad = 1 }
+       END { exit bad }' "$copy" || die 3 "input has an over-long hostname; nothing changed"
+  echo "$copy"
+}
+
+write_hosts() {
+  local content=$1 lock=$2
+  if [[ $TEST_MODE -eq 0 ]]; then chflags noschg "$HOSTS"; fi
+  cat "$content" >"$HOSTS" # keeps the inode, owner and mode
+  if [[ $TEST_MODE -eq 0 ]]; then
+    if [[ $lock -eq 1 ]]; then chflags schg "$HOSTS"; fi
+    dscacheutil -flushcache
+    killall -HUP mDNSResponder 2>/dev/null || true
+  fi
+}
+
+cmd_apply() {
+  local data next
+  require_root
+  check_hosts_file
+  check_markers
+  data=$(read_input "$1")
+  if [[ ! -e $BACKUP && ! -L $BACKUP ]]; then cp "$HOSTS" "$BACKUP"; fi
+  next=$(new_tmp)
+  {
+    strip_block
+    echo "$START"
+    cat "$data"
+    echo "$END"
+  } >"$next"
+  write_hosts "$next" 1
+  echo "block: applied ($(wc -l <"$data" | tr -d ' ') entries)"
+}
+
+cmd_remove() {
+  local next
+  require_root
+  check_hosts_file
+  check_markers
+  if ! grep -qxF "$START" "$HOSTS"; then
+    echo "block: absent (nothing to remove)"
+    return 0
+  fi
+  next=$(new_tmp)
+  strip_block >"$next"
+  write_hosts "$next" 0
+  echo "block: removed (hosts left unlocked)"
+}
+
+cmd_status() {
+  local n
+  check_hosts_file
+  check_markers
+  if grep -qxF "$START" "$HOSTS"; then
+    n=$(awk -v s="$START" -v e="$END" '$0 == e { in_ = 0 } in_ { n++ } $0 == s { in_ = 1 } END { print n + 0 }' "$HOSTS")
+    echo "block: present ($n entries)"
+  else
+    echo "block: absent"
+  fi
+  if [[ $TEST_MODE -eq 0 ]]; then
+    echo "flags: $(stat -f '%Sf' "$HOSTS")"
+  fi
+}
+
+case "${1:-}:$#" in
+  apply:2) cmd_apply "$2" ;;
+  remove:1) cmd_remove ;;
+  status:1) cmd_status ;;
+  *) usage ;;
+esac

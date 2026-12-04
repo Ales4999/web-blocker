@@ -1,0 +1,7 @@
+# Social feeds. player.vimeo.com (course embeds) is not blocked by hosts; add it to [allow] for browsers.
+domains = ["reddit.com", "redd.it", "x.com", "twitter.com", "tiktok.com", "instagram.com", "vimeo.com"]
+hosts_extra = [
+  "old.reddit.com", "new.reddit.com", "m.reddit.com",
+  "mobile.x.com", "mobile.twitter.com", "m.tiktok.com",
+]
+urls = []

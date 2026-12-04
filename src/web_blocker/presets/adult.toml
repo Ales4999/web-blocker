@@ -1,0 +1,10 @@
+# Adult sites. Pair with dns.provider = "cloudflare-family" for category filtering in browsers.
+domains = [
+  "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "stripchat.com", "chaturbate.com",
+  "onlyfans.com", "spankbang.com", "eporner.com", "youporn.com", "redtube.com", "tube8.com",
+  "txxx.com", "hqporner.com", "porntrex.com", "beeg.com", "motherless.com", "bongacams.com",
+  "livejasmin.com", "cam4.com", "camsoda.com", "missav.com", "missav.ws", "rule34.xxx",
+  "nhentai.net", "e-hentai.org", "hanime.tv", "porn.com", "thumbzilla.com", "erome.com",
+]
+hosts_extra = []
+urls = []

@@ -1,0 +1,4 @@
+# YouTube. music.youtube.com is not blocked here: add it to [allow] to keep it open in browsers.
+domains = ["youtube.com", "youtu.be", "youtube-nocookie.com", "youtubekids.com"]
+hosts_extra = ["m.youtube.com"]
+urls = []
