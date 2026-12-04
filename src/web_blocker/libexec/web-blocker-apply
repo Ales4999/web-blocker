@@ -139,7 +139,7 @@ cmd_status() {
     echo "block: absent"
   fi
   if [[ $TEST_MODE -eq 0 ]]; then
-    echo "flags: $(ls -lO "$HOSTS" | awk '{ print $5 }')"
+    echo "flags: $(stat -f '%Sf' "$HOSTS")"
   fi
 }
 
