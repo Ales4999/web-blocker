@@ -1,0 +1,140 @@
+"""The root applier, exercised in test mode (non-root + WEB_BLOCKER_TEST_HOSTS).
+
+Root-only side effects (owner checks, chflags, DNS flush) are skipped in test mode and are
+verified by hand in step 5 (spec 0002).
+"""
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from web_blocker.layers.hosts import APPLIER, MARKER_END, MARKER_START
+
+pytestmark = pytest.mark.skipif(os.geteuid() == 0, reason="test mode is ignored as root")
+
+BASE = "127.0.0.1 localhost\n::1 localhost\n"
+
+
+def run(hosts: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {"PATH": "/usr/bin:/bin", "WEB_BLOCKER_TEST_HOSTS": str(hosts)}
+    return subprocess.run(
+        ["/bin/bash", str(APPLIER), *args], capture_output=True, text=True, env=env, check=False
+    )
+
+
+@pytest.fixture
+def hosts(tmp_path: Path) -> Path:
+    path = tmp_path / "hosts"
+    path.write_text(BASE)
+    return path
+
+
+def block_file(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "block.txt"
+    path.write_text(text)
+    return path
+
+
+GOOD = "0.0.0.0 a.com\n:: a.com\n0.0.0.0 www.a.com\n:: www.a.com\n"
+
+
+def test_apply_appends_marked_block_and_backs_up_once(hosts: Path, tmp_path: Path) -> None:
+    result = run(hosts, "apply", str(block_file(tmp_path, GOOD)))
+    assert result.returncode == 0, result.stderr
+    assert hosts.read_text() == f"{BASE}{MARKER_START}\n{GOOD}{MARKER_END}\n"
+    backup = Path(f"{hosts}.before-web-blocker")
+    assert backup.read_text() == BASE
+
+    hosts.write_text(hosts.read_text() + "10.0.0.1 nas\n")
+    run(hosts, "apply", str(block_file(tmp_path, GOOD)))
+    assert backup.read_text() == BASE  # never overwritten
+
+
+def test_apply_is_idempotent_and_replaces_only_the_block(hosts: Path, tmp_path: Path) -> None:
+    run(hosts, "apply", str(block_file(tmp_path, GOOD)))
+    hosts.write_text(hosts.read_text() + "10.0.0.1 nas\n")
+    run(hosts, "apply", str(block_file(tmp_path, "0.0.0.0 b.com\n")))
+    first = hosts.read_text()
+    run(hosts, "apply", str(block_file(tmp_path, "0.0.0.0 b.com\n")))
+    assert hosts.read_text() == first
+    assert first == f"{BASE}10.0.0.1 nas\n{MARKER_START}\n0.0.0.0 b.com\n{MARKER_END}\n"
+
+
+def test_apply_adds_missing_final_newline(hosts: Path, tmp_path: Path) -> None:
+    run(hosts, "apply", str(block_file(tmp_path, "0.0.0.0 a.com")))
+    assert hosts.read_text().endswith(f"0.0.0.0 a.com\n{MARKER_END}\n")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "127.0.0.1 a.com\n",  # only 0.0.0.0 or :: may be written
+        "0.0.0.0 a.com evil.com\n",
+        "0.0.0.0 A.com\n",
+        "0.0.0.0 localhost\n",
+        "0.0.0.0 -a.com\n",
+        "0.0.0.0 a.com\r\n",
+        "\n",
+        "# comment\n",
+        f"{MARKER_END}\n",
+        "0.0.0.0 a.com\n; rm -rf /\n",
+        "0.0.0.0 " + "a" * 250 + ".com\n",
+    ],
+)
+def test_apply_rejects_invalid_input_without_changes(hosts: Path, tmp_path: Path, bad: str) -> None:
+    result = run(hosts, "apply", str(block_file(tmp_path, GOOD + bad)))
+    assert result.returncode == 3, result.stderr
+    assert hosts.read_text() == BASE
+    assert "evil" not in result.stderr and "rm -rf" not in result.stderr  # never echo input
+
+
+def test_apply_rejects_too_many_lines(hosts: Path, tmp_path: Path) -> None:
+    big = "".join(f"0.0.0.0 h{i}.com\n" for i in range(200_001))
+    result = run(hosts, "apply", str(block_file(tmp_path, big)))
+    assert result.returncode == 3
+    assert hosts.read_text() == BASE
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        f"{BASE}{MARKER_START}\n0.0.0.0 a.com\n",
+        f"{BASE}{MARKER_END}\n",
+        f"{BASE}{MARKER_START}\n{MARKER_END}\n{MARKER_START}\n{MARKER_END}\n",
+        f"{BASE}{MARKER_END}\n{MARKER_START}\n",
+    ],
+)
+def test_unbalanced_or_duplicate_markers_abort(hosts: Path, tmp_path: Path, broken: str) -> None:
+    hosts.write_text(broken)
+    for args in (("apply", str(block_file(tmp_path, GOOD))), ("remove",)):
+        result = run(hosts, *args)
+        assert result.returncode == 4, (args, result.stderr)
+        assert hosts.read_text() == broken
+
+
+def test_missing_input_file_is_a_usage_error(hosts: Path, tmp_path: Path) -> None:
+    assert run(hosts, "apply", str(tmp_path / "nope.txt")).returncode == 2
+
+
+@pytest.mark.parametrize("args", [(), ("apply",), ("bogus",), ("remove", "extra")])
+def test_usage_errors(hosts: Path, args: tuple[str, ...]) -> None:
+    assert run(hosts, *args).returncode == 2
+
+
+def test_remove_deletes_only_the_block(hosts: Path, tmp_path: Path) -> None:
+    run(hosts, "apply", str(block_file(tmp_path, GOOD)))
+    hosts.write_text(hosts.read_text() + "10.0.0.1 nas\n")
+    result = run(hosts, "remove")
+    assert result.returncode == 0, result.stderr
+    assert hosts.read_text() == f"{BASE}10.0.0.1 nas\n"
+    assert run(hosts, "remove").returncode == 0  # nothing to remove is fine
+
+
+def test_status_reports_block(hosts: Path, tmp_path: Path) -> None:
+    assert "block: absent" in run(hosts, "status").stdout
+    run(hosts, "apply", str(block_file(tmp_path, GOOD)))
+    result = run(hosts, "status")
+    assert result.returncode == 0
+    assert "block: present (4 entries)" in result.stdout

@@ -1,0 +1,8 @@
+# Streaming and video platforms. amazon.com stays open; only its video section is blocked in browsers.
+domains = [
+  "netflix.com", "hbomax.com", "max.com", "disneyplus.com", "primevideo.com", "hulu.com",
+  "crunchyroll.com", "peacocktv.com", "paramountplus.com", "twitch.tv", "kick.com", "tubitv.com",
+  "pluto.tv", "fubo.tv", "sling.com", "dailymotion.com",
+]
+hosts_extra = ["play.max.com", "play.hbomax.com", "tv.apple.com", "m.twitch.tv"]
+urls = ["tv.apple.com", "amazon.com/gp/video"]
