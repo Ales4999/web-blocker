@@ -20,14 +20,16 @@ PRESETS = ("adult", "piracy", "social", "streaming", "youtube")
 FIREFOX_BROWSERS = ("firefox", "librewolf", "zen")
 CHROMIUM_BROWSERS = ("arc", "brave", "chrome", "edge")
 DNS_PRESETS = ("cloudflare-family", "none")
+IMPORT_CATEGORIES = ("fakenews", "gambling", "porn", "social")  # StevenBlack <cat>-only
 
 _ALLOWED_KEYS: dict[str, tuple[str, ...]] = {
-    "": ("schema", "profile", "dns", "layers", "block", "allow"),
+    "": ("schema", "profile", "dns", "layers", "block", "allow", "import"),
     "profile": ("identifier", "display_name"),
     "dns": ("provider",),
     "layers": ("hosts", "firefox", "chromium"),
     "block": ("presets", "domains", "hosts_extra", "urls"),
     "allow": ("domains",),
+    "import": ("stevenblack",),
 }
 _REVERSE_DNS = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 _DOH_URL = re.compile(r"^https://[^\s/]+/\S*$")
@@ -54,6 +56,7 @@ class Config:
     hosts_extra: tuple[str, ...]
     urls: tuple[str, ...]
     allow_domains: tuple[str, ...]
+    imports: tuple[str, ...] = ()  # StevenBlack categories (hosts layer only)
 
 
 class _Reader:
@@ -115,13 +118,14 @@ def parse_config(data: dict[str, Any]) -> Config:
         r.errors.append(f"schema: must be {SCHEMA} (got {data.get('schema')!r})")
 
     profile, dns, layers = r.table("profile"), r.table("dns"), r.table("layers")
-    block, allow = r.table("block"), r.table("allow")
+    block, allow, imp = r.table("block"), r.table("allow"), r.table("import")
     for name, table in (
         ("profile", profile),
         ("dns", dns),
         ("layers", layers),
         ("block", block),
         ("allow", allow),
+        ("import", imp),
     ):
         r.check_keys(name, table)
 
@@ -148,6 +152,7 @@ def parse_config(data: dict[str, Any]) -> Config:
         hosts_extra=r.strings(block, "block", "hosts_extra"),
         urls=r.strings(block, "block", "urls"),
         allow_domains=r.strings(allow, "allow", "domains"),
+        imports=r.choices(imp, "import", "stevenblack", IMPORT_CATEGORIES, "category"),
     )
     if r.errors:
         raise ConfigError(r.errors)

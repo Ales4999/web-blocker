@@ -15,11 +15,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from web_blocker import __version__
-from web_blocker.config import DEFAULT_CONFIG_PATH, ConfigError, load_config
+from web_blocker import __version__, imports
+from web_blocker.config import DEFAULT_CONFIG_PATH, Config, ConfigError, load_config
 from web_blocker.layers import Artifact, Layer
 from web_blocker.layers.browsers import PROFILE_FILE, BrowsersLayer
-from web_blocker.layers.hosts import APPLIER, BLOCK_FILE, HostsLayer
+from web_blocker.layers.hosts import APPLIER, BLOCK_FILE, MAX_LINES, HostsLayer, block_lines
 from web_blocker.plan import BlockPlan, compile_plan
 from web_blocker.probe import MacProbe, Probe
 
@@ -42,6 +42,7 @@ class Env:
     probe: Probe = field(default_factory=MacProbe)
     opener: Callable[[Path], None] = _open
     installed_applier: Path = INSTALLED_APPLIER
+    fetcher: imports.Fetcher = imports.fetch_https
 
 
 def default_build_dir() -> Path:
@@ -67,14 +68,37 @@ def build_parser() -> argparse.ArgumentParser:
     apply.add_argument("--no-open", action="store_true", help="don't open the profile")
     sub.add_parser("verify", parents=[common], help="check that every layer landed")
     sub.add_parser("rollback", parents=[common], help="print the steps to remove the block")
+    imp = sub.add_parser("import", help="manage imported block lists")
+    imp_sub = imp.add_subparsers(dest="import_command", required=True)
+    imp_sub.add_parser(
+        "update", parents=[common], help="download and verify the pinned StevenBlack lists"
+    )
     return parser
 
 
-def _load(path: Path) -> BlockPlan | None:
+def _config(path: Path) -> Config | None:
     try:
-        return compile_plan(load_config(path))
+        return load_config(path)
     except FileNotFoundError:
         print(f"config not found: {path.expanduser()}", file=sys.stderr)
+    except ConfigError as exc:
+        for error in exc.errors:
+            print(f"config error: {error}", file=sys.stderr)
+    return None
+
+
+def _load(path: Path, with_imports: bool = True) -> BlockPlan | None:
+    """Config → plan; imported names come only from the verified cache (spec 0006)."""
+    cfg = _config(path)
+    if cfg is None:
+        return None
+    imported: set[str] = set()
+    try:
+        if with_imports and cfg.hosts and cfg.imports:
+            imported, _ = imports.load_imported(cfg.imports, imports.default_cache_dir())
+        return compile_plan(cfg, imported)
+    except imports.ImportFailed as exc:
+        print(f"import error: {exc}", file=sys.stderr)
     except ConfigError as exc:
         for error in exc.errors:
             print(f"config error: {error}", file=sys.stderr)
@@ -101,6 +125,14 @@ def _applier_current(installed: Path) -> bool:
 
 
 def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
+    lines = len(block_lines(plan)) if plan.hosts else 0
+    if lines > MAX_LINES:
+        print(
+            f"hosts block has {lines} lines; the applier accepts at most {MAX_LINES}. "
+            "Drop an [import] category.",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
     artifacts = [a for layer in LAYERS for a in layer.generate(plan)]
     _write(build, artifacts)
     print(f"Wrote {len(artifacts)} artifact(s) to {build}")
@@ -147,6 +179,22 @@ def cmd_rollback(plan: BlockPlan) -> int:
     return EXIT_OK
 
 
+def cmd_import_update(cfg: Config, env: Env) -> int:
+    if not cfg.imports:
+        print("No [import] stevenblack categories configured; nothing to update.")
+        return EXIT_OK
+    cache = imports.default_cache_dir()
+    try:
+        report = imports.update(cfg.imports, cache, env.fetcher)
+    except imports.ImportFailed as exc:
+        print(f"import error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    for line in report:
+        print(line)
+    print(f"Cached in {cache}. Next: web-blocker apply")
+    return EXIT_OK
+
+
 def main(argv: Sequence[str] | None = None, env: Env | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -154,7 +202,10 @@ def main(argv: Sequence[str] | None = None, env: Env | None = None) -> int:
         parser.print_help()
         return EXIT_OK
     env = env or Env()
-    plan = _load(args.config)
+    if args.command == "import":
+        cfg = _config(args.config)
+        return EXIT_USAGE if cfg is None else cmd_import_update(cfg, env)
+    plan = _load(args.config, with_imports=args.command != "rollback")
     if plan is None:
         return EXIT_USAGE
     if args.command == "apply":
