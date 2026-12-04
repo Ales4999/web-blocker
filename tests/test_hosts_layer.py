@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from web_blocker.config import parse_config
 from web_blocker.layers import Check
@@ -59,6 +60,9 @@ class FakeProbe:
 
     def resolve(self, name: str) -> list[str]:
         return self.answers.get(name, ["93.184.216.34"])
+
+    def managed_prefs(self, bundle_id: str) -> dict[str, Any] | None:
+        return None
 
 
 def installed(plan: BlockPlan, extra: str = "") -> str:
