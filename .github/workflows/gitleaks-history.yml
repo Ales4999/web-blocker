@@ -1,0 +1,22 @@
+name: gitleaks-history
+# Full-history secret scan. gitleaks-action scans only the commit range on push and
+# pull_request; on schedule and workflow_dispatch it scans every commit
+# (src/gitleaks.js at the pinned SHA, checked 2026-12-04). Run it by hand before going public.
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # weekly, Monday 06:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks (all commits)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

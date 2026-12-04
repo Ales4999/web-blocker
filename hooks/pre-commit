@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Block commits that contain secrets (C-02). Enabled by install.sh via core.hooksPath.
+set -euo pipefail
+if ! command -v gitleaks >/dev/null; then echo "pre-commit: gitleaks missing (brew install gitleaks)" >&2; exit 1; fi
+exec gitleaks git --staged --redact --no-banner --exit-code 1

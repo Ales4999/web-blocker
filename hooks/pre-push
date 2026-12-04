@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Only the human merges into main (dev-system D-39, D-44). Blocks every push to main/master.
+# Human: merge via the PR button. No-remote or exceptional case: git push --no-verify (humans only).
+set -euo pipefail
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/master)
+      echo "pre-push: pushes to ${remote_ref#refs/heads/} are blocked. Push a branch and open a PR." >&2
+      exit 1 ;;
+  esac
+done
+exit 0
