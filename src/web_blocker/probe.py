@@ -5,11 +5,13 @@ Nothing here writes or needs root.
 
 from __future__ import annotations
 
+import plistlib
 import subprocess
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 HOSTS_PATH = Path("/etc/hosts")
+MANAGED_PREFS_DIR = Path("/Library/Managed Preferences")  # System scope, world-readable
 
 
 class Probe(Protocol):
@@ -18,6 +20,8 @@ class Probe(Protocol):
     def hosts_flags(self) -> str: ...
 
     def resolve(self, name: str) -> list[str]: ...
+
+    def managed_prefs(self, bundle_id: str) -> dict[str, Any] | None: ...
 
 
 class MacProbe:
@@ -45,3 +49,11 @@ class MacProbe:
             for line in out.splitlines()
             if line.startswith(("ip_address:", "ipv6_address:"))
         ]
+
+    def managed_prefs(self, bundle_id: str) -> dict[str, Any] | None:
+        path = MANAGED_PREFS_DIR / f"{bundle_id}.plist"
+        try:
+            data = plistlib.loads(path.read_bytes())
+        except (FileNotFoundError, plistlib.InvalidFileException):
+            return None
+        return data if isinstance(data, dict) else None
