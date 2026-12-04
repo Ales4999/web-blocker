@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, edited]  # edited: re-check a renamed PR title
 permissions:
   contents: read
+  pull-requests: read   # gitleaks-action lists PR commits via the API
 jobs:
   checks:
     # Generators are pure Python: lint, types and tests run on Linux.
