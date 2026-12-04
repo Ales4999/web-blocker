@@ -32,8 +32,8 @@
 - [x] Identifiers and UUIDs follow D4; no personal identifiers in output or golden file
 - [x] `generate` is deterministic: all presets + zen, firefox, librewolf match a committed golden `.mobileconfig`
 - [x] The rev-3 presets' Zen `Block` is a superset of the origin rev-3 Zen `Block` semantics; every extra pattern is listed in the PR
-- [ ] Golden file passes `plutil -lint` (macOS CI job; passes locally)
+- [x] Golden file passes `plutil -lint` (macOS CI job, PR #5)
 - [x] `verify` reports landed / missing / drifted per browser with a fake probe
 - [x] Gate green
 
-**Status:** implemented on `feat/0003-firefox-profile`; CI plutil pending first push
+**Status:** implemented on `feat/0003-firefox-profile`
