@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Conventional Commits 1.0 (dev-system D-47): https://www.conventionalcommits.org/en/v1.0.0/
+# Header: type(scope)!: subject, <= 72 chars. Scope = spec id when there is one, e.g. feat(0001): add /health
+# Used as the local commit-msg hook and by CI on every PR commit: hooks/commit-msg <message-file>
+set -euo pipefail
+header=$(grep -v '^#' "$1" | sed -n '/[^[:space:]]/{p;q;}')
+case "$header" in
+  "Merge "*|'Revert "'*|"fixup! "*|"squash! "*) exit 0 ;;  # git/GitHub generated
+esac
+types='build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test'
+if ! printf '%s' "$header" | grep -Eq "^($types)(\([a-z0-9-]+\))?!?: [^ ].*$"; then
+  echo "commit-msg: header must be 'type(scope): subject' (Conventional Commits)." >&2
+  echo "  types: ${types//|/, }   got: $header" >&2
+  exit 1
+fi
+if [ "${#header}" -gt 72 ]; then
+  echo "commit-msg: header is ${#header} chars (max 72): $header" >&2
+  exit 1
+fi

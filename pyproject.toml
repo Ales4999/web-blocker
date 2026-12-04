@@ -1,0 +1,38 @@
+[project]
+name = "web-blocker"
+version = "0.1.0.dev0"
+description = "Layered website blocking for macOS: /etc/hosts plus Firefox- and Chromium-family enterprise policy profiles, from one TOML config."
+readme = "README.md"
+requires-python = ">=3.11"   # tomllib
+dependencies = []            # stdlib only at runtime (ADR-0001)
+
+[project.scripts]
+web-blocker = "web_blocker.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+    "mypy",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603"]   # assert and subprocess are fine in tests
+
+[tool.mypy]
+files = ["src", "tests"]
+strict = true

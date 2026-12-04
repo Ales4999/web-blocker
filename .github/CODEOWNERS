@@ -1,0 +1,5 @@
+# Every change needs the maintainer's review. Root-run code gets extra scrutiny (CONTRIBUTING.md).
+*                @Ales4999
+/libexec/        @Ales4999
+/.github/        @Ales4999
+/hooks/          @Ales4999

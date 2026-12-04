@@ -1,0 +1,57 @@
+name: ci
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]  # edited: re-check a renamed PR title
+permissions:
+  contents: read
+  pull-requests: read   # gitleaks-action lists PR commits via the API
+jobs:
+  checks:
+    # Generators are pure Python: lint, types and tests run on Linux.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: commit messages (Conventional Commits, hooks/commit-msg)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          printf "%s\n" "$PR_TITLE" > /tmp/title; bash hooks/commit-msg /tmp/title || { echo "in PR title"; exit 1; }
+          for c in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            git log -1 --format=%B "$c" > /tmp/msg; bash hooks/commit-msg /tmp/msg || { echo "in commit $c"; exit 1; }
+          done
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest -q
+      - name: shellcheck (hooks; root applier from S1)
+        run: shellcheck hooks/*
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  macos:
+    # Profiles and the root applier target macOS: tests run there too, and plutil lints
+    # every committed plist/mobileconfig (golden files arrive with S2/S3).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - run: uv sync --locked
+      - run: uv run pytest -q
+      - name: plutil -lint committed plists
+        run: |
+          files=$(git ls-files '*.plist' '*.mobileconfig')
+          if [ -z "$files" ]; then echo "no plists yet"; exit 0; fi
+          echo "$files" | xargs plutil -lint
