@@ -75,6 +75,9 @@ def test_trailing_dot_is_dropped_and_duplicates_merge() -> None:
         ({"hosts_extra": ["a" * 64 + ".com"]}, "block.hosts_extra"),
         ({"domains": ["d.com/path"]}, "block.domains"),
         ({"urls": ["d.com/has space"]}, "block.urls"),
+        ({"domains": ["a\n.com"]}, "block.domains"),
+        ({"hosts_extra": ["m\n.d.com"]}, "block.hosts_extra"),
+        ({"urls": ["d\n.com/x"]}, "block.urls"),
     ],
 )
 def test_invalid_names_are_rejected(block: dict[str, Any], fragment: str) -> None:

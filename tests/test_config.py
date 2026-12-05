@@ -75,6 +75,8 @@ def test_custom_doh_url_is_accepted() -> None:
         ({"schema": 1, "dns": {"provider": "http://dns.example"}}, "dns.provider"),
         ({"schema": 1, "dns": {"provider": "quad9"}}, "dns.provider"),
         ({"schema": 1, "profile": {"identifier": "no dots"}}, "profile.identifier"),
+        ({"schema": 1, "profile": {"identifier": "org.example\n"}}, "profile.identifier"),
+        ({"schema": 1, "dns": {"provider": "https://dns.example/q\n"}}, "dns.provider"),
     ],
 )
 def test_invalid_configs_report_the_key(data: dict[str, Any], fragment: str) -> None:

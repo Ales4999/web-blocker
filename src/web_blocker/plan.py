@@ -40,7 +40,7 @@ def normalize_host(raw: str) -> str:
     if (
         len(name) > 253
         or len(labels) < 2
-        or any(len(label) > 63 or not _LABEL.match(label) for label in labels)
+        or any(len(label) > 63 or not _LABEL.fullmatch(label) for label in labels)
         or labels[-1].isdigit()
     ):
         raise ValueError(f"not a valid hostname: {raw!r}")

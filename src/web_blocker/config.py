@@ -130,12 +130,12 @@ def parse_config(data: dict[str, Any]) -> Config:
         r.check_keys(name, table)
 
     identifier = r.string(profile, "profile", "identifier", DEFAULT_IDENTIFIER)
-    if not _REVERSE_DNS.match(identifier):
+    if not _REVERSE_DNS.fullmatch(identifier):
         r.errors.append(
             f"profile.identifier: must be reverse-DNS like 'local.web-blocker' (got {identifier!r})"
         )
     provider = r.string(dns, "dns", "provider", "none")
-    if provider not in DNS_PRESETS and not _DOH_URL.match(provider):
+    if provider not in DNS_PRESETS and not _DOH_URL.fullmatch(provider):
         r.errors.append(
             f"dns.provider: must be one of {', '.join(DNS_PRESETS)} or an https:// DoH URL"
         )
