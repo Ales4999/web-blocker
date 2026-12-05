@@ -64,7 +64,7 @@ If `web-blocker` isn't found, run `uv tool update-shell` and open a new terminal
 | `[block] domains` | domains, no scheme (browsers also block every subdomain) | none |
 | `[block] hosts_extra` | exact extra names for the hosts file, e.g. `m.example.com` | none |
 | `[block] urls` | `host/path` prefixes, browsers only, e.g. `amazon.com/gp/video` | none |
-| `[allow] domains` | domains kept open even if a preset blocks them | none |
+| `[allow] domains` | domains kept open, with their subdomains, even if a preset blocks them (hosts and browsers) | none |
 | `[layers] hosts` | `true` / `false` | `true` |
 | `[layers] firefox` | `firefox`, `zen`, `librewolf` | none |
 | `[layers] chromium` | `chrome`, `brave`, `edge`, `arc` | none |

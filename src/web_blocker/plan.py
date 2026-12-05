@@ -93,7 +93,12 @@ def compile_plan(config: Config, imported: Iterable[str] = ()) -> BlockPlan:
     if errors:
         raise ConfigError(errors)
 
-    hosts_names = ({h for d in domains for h in (d, f"www.{d}")} | extra) - allow
+    def allowed(name: str) -> bool:  # an allowed domain keeps its subdomains open too (0013)
+        return any(name == a or name.endswith(f".{a}") for a in allow)
+
+    hosts_names = {
+        h for h in {h for d in domains for h in (d, f"www.{d}")} | extra if not allowed(h)
+    }
     return BlockPlan(
         identifier=config.identifier,
         display_name=config.display_name,
@@ -105,5 +110,5 @@ def compile_plan(config: Config, imported: Iterable[str] = ()) -> BlockPlan:
         block_urls=tuple(sorted(urls)),
         allow_domains=tuple(sorted(allow)),
         hosts_names=tuple(sorted(hosts_names)),
-        imported_names=tuple(sorted(set(imported) - allow - hosts_names)),
+        imported_names=tuple(sorted(n for n in set(imported) - hosts_names if not allowed(n))),
     )

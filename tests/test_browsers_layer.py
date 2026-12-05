@@ -133,6 +133,7 @@ def test_profile_identifiers_and_uuids() -> None:
     profile = profile_of(plan_of(domains=("d.com",), firefox=("zen", "firefox", "librewolf")))
     assert profile["PayloadType"] == "Configuration"
     assert profile["PayloadScope"] == "System"
+    assert profile["PayloadRemovalDisallowed"] is True  # removal asks for an admin password
     assert profile["PayloadIdentifier"] == "local.web-blocker.browsers"
     assert profile["PayloadUUID"] == payload_uuid("local.web-blocker.browsers")
     payloads = profile["PayloadContent"]

@@ -959,6 +959,8 @@
 	<string>web-blocker: browser policies</string>
 	<key>PayloadIdentifier</key>
 	<string>local.web-blocker.browsers</string>
+	<key>PayloadRemovalDisallowed</key>
+	<true/>
 	<key>PayloadScope</key>
 	<string>System</string>
 	<key>PayloadType</key>
