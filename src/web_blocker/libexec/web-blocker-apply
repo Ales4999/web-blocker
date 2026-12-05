@@ -37,11 +37,11 @@ die() {
 
 usage() { die 2 "usage: web-blocker-apply apply <hosts-block.txt> | remove | status"; }
 
+# Sets REPLY to a new temp file. Call it directly, never inside $(...): a subshell's
+# TMP_FILES+= is lost and the EXIT trap would miss the file (spec 0010).
 new_tmp() {
-  local f
-  f=$(mktemp "$TMP_DIR/web-blocker.XXXXXX")
-  TMP_FILES+=("$f")
-  echo "$f"
+  REPLY=$(mktemp "$TMP_DIR/web-blocker.XXXXXX")
+  TMP_FILES+=("$REPLY")
 }
 
 require_root() {
@@ -70,10 +70,12 @@ strip_block() {
 }
 
 # Copy the caller's file first (so it cannot change after validation), then validate the copy.
+# Sets DATA to the validated copy; called directly, like new_tmp.
 read_input() {
   local src=$1 copy bad
   [[ -f $src && -r $src ]] || die 2 "input file not found or not readable"
-  copy=$(new_tmp)
+  new_tmp
+  copy=$REPLY
   awk '{ print }' "$src" >"$copy"
   [[ $(wc -l <"$copy") -le $MAX_LINES ]] || die 3 "input has more than $MAX_LINES lines"
   bad=$(grep -Evc "$LINE_RE" "$copy" || true)
@@ -81,7 +83,7 @@ read_input() {
   awk '{ n = split($2, label, "."); if (length($2) > 253) bad = 1
          for (i = 1; i <= n; i++) if (length(label[i]) > 63) bad = 1 }
        END { exit bad }' "$copy" || die 3 "input has an over-long hostname; nothing changed"
-  echo "$copy"
+  DATA=$copy
 }
 
 write_hosts() {
@@ -100,9 +102,11 @@ cmd_apply() {
   require_root
   check_hosts_file
   check_markers
-  data=$(read_input "$1")
+  read_input "$1"
+  data=$DATA
   if [[ ! -e $BACKUP && ! -L $BACKUP ]]; then cp "$HOSTS" "$BACKUP"; fi
-  next=$(new_tmp)
+  new_tmp
+  next=$REPLY
   {
     strip_block
     echo "$START"
@@ -122,7 +126,8 @@ cmd_remove() {
     echo "block: absent (nothing to remove)"
     return 0
   fi
-  next=$(new_tmp)
+  new_tmp
+  next=$REPLY
   strip_block >"$next"
   write_hosts "$next" 0
   echo "block: removed (hosts left unlocked)"
