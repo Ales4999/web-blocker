@@ -99,6 +99,9 @@ Then restart your browsers. To uninstall the tool too: `uv tool uninstall web-bl
 ## Hardening
 An admin can undo every layer. [docs/hardening.md](docs/hardening.md) covers the steps that make undoing harder: a standard daily account, Screen Time for Safari, and the trade-offs of the hosts lock and locked DNS.
 
+## How it works
+[docs/learn/README.md](docs/learn/README.md) explains why each layer works, with labs you can run without installing anything: what happens between typing a URL and seeing a page, how the root script edits `/etc/hosts` safely, and how a configuration profile becomes a browser rule.
+
 ## Exit codes
 `0` ok · `1` `verify` found a failing check · `2` usage, config or import error.
 
