@@ -89,7 +89,7 @@ your config.toml ──web-blocker apply──▶ build/hosts-block.txt ──su
 
 ### Why root, and why a separate copy?
 - **Concept:** editing `/etc/hosts` needs root. If root ran a file *you* can edit, any program running as you could change it and get its code run as root at your next `sudo`: privilege escalation. So:
-  - `sudo` runs only the root-owned copy in `/usr/local/sbin`, installed with `install -o root -g wheel -m 755`.
+  - `sudo` runs only the root-owned copy in `/usr/local/sbin`, installed with `install -o root -g wheel -m 755`. Every folder above it must be root-owned too, or a program running as you could swap the file; `apply` checks this before printing the `sudo` lines.
   - The script reads **data**, never code: every input line must match `0.0.0.0 name` or `:: name` with a plain hostname, or it refuses.
   - It copies the input first and validates the copy, so the file can't change between the check and the write.
 - **Example:** an input line `0.0.0.0 example.com; rm -rf /` fails the line check, and the script prints `input has 1 invalid line(s); nothing changed` and exits 3.
