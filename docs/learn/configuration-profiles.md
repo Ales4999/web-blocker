@@ -45,12 +45,13 @@ flowchart LR
 ### 2. How does macOS recognise and replace it? The envelope
 - **Concept:** the top level says "this is a profile" and names it, so macOS can list, update and remove it:
   - `PayloadType` = `Configuration` (always, at the top level) and `PayloadVersion` = `1` (format version, always 1).
-  - `PayloadScope` = whole Mac (`System`) or one user. `System` needs an admin password to install *and* to remove.
+  - `PayloadScope` = whole Mac (`System`) or one user. `System` needs an admin password to install.
+  - `PayloadRemovalDisallowed: true` makes removing it ask for an admin password too. Without it, a profile installed by hand can be removed without one.
   - `PayloadIdentifier`: a unique reverse-DNS name. Installing a profile with the **same identifier replaces** the old one; that's how updates work. A different identifier installs a second profile. `local.` isn't a real domain; it just means "not from a company".
   - `PayloadUUID`: a unique ID. It doesn't decide replacement. web-blocker derives it from the identifier, so the same config always builds the same file.
   - `PayloadDisplayName` / `PayloadDescription`: the text shown in System Settings → General → Device Management.
   - `PayloadContent`: the list of payloads (step 3).
-- **Example:** `PayloadType: Configuration`, `PayloadVersion: 1`, `PayloadScope: System`, `PayloadIdentifier: local.web-blocker.browsers`, `PayloadDisplayName: web-blocker: browser policies`.
+- **Example:** `PayloadType: Configuration`, `PayloadVersion: 1`, `PayloadScope: System`, `PayloadRemovalDisallowed: true`, `PayloadIdentifier: local.web-blocker.browsers`, `PayloadDisplayName: web-blocker: browser policies`.
 
 ### 3. Which app is it for? The payload
 - **Concept:** each payload names its kind and its target. The generic kind `com.apple.ManagedClient.preferences` ("custom app preferences") can set *any* app's preference keys. Inside it, the settings are keyed by the app's bundle ID. Each payload's own `PayloadIdentifier` only has to be unique within the profile; the convention is parent + suffix. web-blocker writes one such payload per browser you list. Apple: [profile-specific payload keys](https://developer.apple.com/documentation/devicemanagement/profile-specific-payload-keys).

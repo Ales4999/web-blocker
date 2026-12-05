@@ -39,3 +39,8 @@ With `[dns] provider` set, listed browsers send every lookup to that provider ov
 - Use another browser not in the config, another device, or a VPN with its own DNS.
 
 `web-blocker verify` shows which layers are still in place.
+
+## 6. The install folder
+The root script lives in `/usr/local/sbin`. Whoever can write that folder, or any folder above it, can replace the script and get their code run as root at your next `sudo`. `web-blocker apply` checks that every existing folder on that path is owned by root and not writable by group or others; if one isn't, it still builds the files but prints no `sudo` lines for the hosts block and exits 2.
+
+This happens on Intel Macs where Homebrew owns `/usr/local`. Don't change Homebrew's folder owners to get past it: that breaks Homebrew. Use the browser profile layer alone, or ask in an issue so a different install folder can be supported.

@@ -89,7 +89,7 @@ your config.toml ──web-blocker apply──▶ build/hosts-block.txt ──su
 
 ### Why root, and why a separate copy?
 - **Concept:** editing `/etc/hosts` needs root. If root ran a file *you* can edit, any program running as you could change it and get its code run as root at your next `sudo`: privilege escalation. So:
-  - `sudo` runs only the root-owned copy in `/usr/local/sbin`, installed with `install -o root -g wheel -m 755`.
+  - `sudo` runs only the root-owned copy in `/usr/local/sbin`, installed with `install -o root -g wheel -m 755`. Every folder above it must be root-owned too, or a program running as you could swap the file; `apply` checks this before printing the `sudo` lines.
   - The script reads **data**, never code: every input line must match `0.0.0.0 name` or `:: name` with a plain hostname, or it refuses.
   - It copies the input first and validates the copy, so the file can't change between the check and the write.
 - **Example:** an input line `0.0.0.0 example.com; rm -rf /` fails the line check, and the script prints `input has 1 invalid line(s); nothing changed` and exits 3.
@@ -99,7 +99,7 @@ your config.toml ──web-blocker apply──▶ build/hosts-block.txt ──su
   - `set -euo pipefail`: stop at the first error, so a broken run fails loudly instead of half-applying.
   - It refuses to run if the hosts file is a link, isn't owned by `root:wheel`, or is writable by others.
   - It checks there's zero or one marker pair, in order. A start marker without an end would otherwise delete everything after it.
-  - It builds the whole new file in a temporary file, then writes it in one go, then locks it with `chflags schg`.
+  - It builds the whole new file in a temporary file next to `/etc/hosts`, then swaps it in with one `mv` (a rename: anything reading the file sees the old one or the new one, never half), then locks it with `chflags schg`. Interrupt signals (Ctrl-C) are ignored during the swap.
 - **Example:** with a stray `# >>> web-blocker` line and no end marker, the script prints `unbalanced or duplicate web-blocker markers in /etc/hosts; fix by hand`, exits 4 and changes nothing.
 
 ### How does the change take effect?
@@ -204,7 +204,7 @@ Anything running as you can edit files you own. Running such a file as root woul
 
 <details><summary>5. You want to block a site but keep one of its subdomains open. How does each layer do it?</summary>
 
-Browser policy: Block covers the domain and every subdomain; an `[allow]` entry becomes an Exception (Firefox) or allow-list entry (Chromium), which wins. Hosts: it lists only the domain and its `www.` name, so the subdomain is open simply because it isn't listed.
+Browser policy: Block covers the domain and every subdomain; an `[allow]` entry becomes an Exception (Firefox) or allow-list entry (Chromium), which wins. Hosts: it lists only the domain and its `www.` name, so the subdomain is open simply because it isn't listed. (An allowed domain also drops itself and its subdomains from the hosts block, if a preset listed them.)
 </details>
 
 <details><summary>6. Why not a firewall rule by IP address?</summary>

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from web_blocker.cli import INSTALLED_APPLIER, Env, main
+from web_blocker.cli import INSTALLED_APPLIER, Env, main, unsafe_install_dir
 from web_blocker.config import load_config
 from web_blocker.layers.browsers import PROFILE_FILE, BrowsersLayer
 from web_blocker.layers.hosts import APPLIER, BLOCK_FILE, HostsLayer
@@ -54,11 +54,14 @@ class Harness:
     def build(self) -> Path:
         return self.tmp / "build"
 
+    unsafe: Path | None = None
+
     def env(self, installed: Path | None = None) -> Env:
         return Env(
             probe=self.probe,
             opener=self.opened.append,
             installed_applier=installed or self.tmp / "missing-applier",
+            unsafe_dir=lambda _path: self.unsafe,
         )
 
     def run(self, *argv: str, installed: Path | None = None) -> int:
@@ -138,6 +141,46 @@ def test_apply_shows_install_line_when_applier_differs(
     old.write_text("#!/bin/sh\n# old\n")
     h.run("apply", "--build-dir", str(h.build), "--no-open", installed=old)
     assert "sudo install -o root -g wheel -m 755" in capsys.readouterr().out
+
+
+def test_install_step_creates_the_folder_first(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.run("apply", "--build-dir", str(h.build), "--no-open")
+    out = capsys.readouterr().out
+    mkdir = f"sudo install -d -o root -g wheel -m 755 {INSTALLED_APPLIER.parent}"
+    assert mkdir in out
+    assert out.index(mkdir) < out.index("sudo install -o root")
+
+
+def test_apply_refuses_sudo_lines_when_install_dir_unsafe(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.unsafe = Path("/usr/local")
+    current = h.tmp / "installed"
+    current.write_bytes(APPLIER.read_bytes())
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open", installed=current) == 2
+    captured = capsys.readouterr()
+    assert f"sudo {INSTALLED_APPLIER}" not in captured.out
+    assert "sudo install" not in captured.out
+    assert "/usr/local" in captured.err and "root" in captured.err
+    assert (h.build / BLOCK_FILE).exists()  # files are still built
+
+
+def test_unsafe_install_dir_finds_writable_folder(tmp_path: Path) -> None:
+    shared = tmp_path / "shared"
+    (shared / "sbin").mkdir(parents=True)
+    shared.chmod(0o777)
+    assert unsafe_install_dir(shared / "sbin" / "tool", root_uid=tmp_path.stat().st_uid) == shared
+
+
+def test_unsafe_install_dir_flags_non_root_owner(tmp_path: Path) -> None:
+    target = tmp_path / "missing" / "tool"  # missing folders are skipped
+    assert unsafe_install_dir(target, root_uid=tmp_path.stat().st_uid + 1) == tmp_path
+
+
+def test_unsafe_install_dir_accepts_root_owned_chain() -> None:
+    assert unsafe_install_dir(Path("/usr/bin/env")) is None
 
 
 def test_default_build_dir_honors_xdg_state_home(

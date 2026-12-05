@@ -35,6 +35,22 @@ def _open(path: Path) -> None:
     subprocess.run(["/usr/bin/open", str(path)], check=False)  # noqa: S603 - fixed binary
 
 
+def unsafe_install_dir(target: Path, root_uid: int = 0) -> Path | None:
+    """First existing folder above target not owned by root or writable by group/others.
+
+    Whoever can write such a folder can swap the applier before the next sudo (spec 0012).
+    Missing folders are skipped: `install -d` creates them root-owned.
+    """
+    for folder in target.parents:
+        try:
+            st = folder.stat()
+        except FileNotFoundError:
+            continue
+        if st.st_uid != root_uid or st.st_mode & 0o022:
+            return folder
+    return None
+
+
 @dataclass
 class Env:
     """System access used by the CLI; tests replace every field."""
@@ -43,6 +59,7 @@ class Env:
     opener: Callable[[Path], None] = _open
     installed_applier: Path = INSTALLED_APPLIER
     fetcher: imports.Fetcher = imports.fetch_https
+    unsafe_dir: Callable[[Path], Path | None] = unsafe_install_dir
 
 
 def default_build_dir() -> Path:
@@ -137,13 +154,20 @@ def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
     _write(build, artifacts)
     print(f"Wrote {len(artifacts)} artifact(s) to {build}")
     steps: list[str] = []
+    refused: Path | None = None
     applier = shlex.quote(str(INSTALLED_APPLIER))  # printed path; env's is only read
     for artifact in artifacts:
         path = build / artifact.relpath
         if artifact.install == "root-applier":
+            unsafe = env.unsafe_dir(INSTALLED_APPLIER)
+            if unsafe is not None:
+                refused = unsafe
+                continue
             if not _applier_current(env.installed_applier):
+                folder = shlex.quote(str(INSTALLED_APPLIER.parent))
                 steps.append(
                     "Install or update the root applier (once per release):\n"
+                    f"  sudo install -d -o root -g wheel -m 755 {folder}\n"
                     f"  sudo install -o root -g wheel -m 755 {shlex.quote(str(APPLIER))} {applier}"
                 )
             steps.append(f"Apply the hosts block:\n  sudo {applier} apply {shlex.quote(str(path))}")
@@ -158,6 +182,14 @@ def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
         print("\nNext steps (you run these; web-blocker never uses sudo):")
         for n, step in enumerate(steps, 1):
             print(f"{n}. {step}")
+    if refused is not None:
+        print(
+            f"web-blocker: not printing the hosts sudo lines: {refused} is not owned by root or is"
+            " writable by group or others, so a program running as you could replace the root"
+            f" applier in {INSTALLED_APPLIER.parent}. See docs/hardening.md.",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
     print("\nThen run: web-blocker verify")
     return EXIT_OK
 
