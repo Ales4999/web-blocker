@@ -138,3 +138,31 @@ def test_status_reports_block(hosts: Path, tmp_path: Path) -> None:
     result = run(hosts, "status")
     assert result.returncode == 0
     assert "block: present (4 entries)" in result.stdout
+
+
+# --- spec 0010: temp files are always cleaned up ---
+
+
+def leftovers(hosts: Path) -> list[str]:
+    return sorted(p.name for p in hosts.parent.glob("web-blocker.*"))
+
+
+def test_apply_leaves_no_temp_files(hosts: Path, tmp_path: Path) -> None:
+    result = run(hosts, "apply", str(block_file(tmp_path, GOOD)))
+    assert result.returncode == 0, result.stderr
+    assert leftovers(hosts) == []
+
+
+def test_failed_apply_leaves_no_temp_files(hosts: Path, tmp_path: Path) -> None:
+    result = run(hosts, "apply", str(block_file(tmp_path, "0.0.0.0 a.com; echo hi\n")))
+    assert result.returncode == 3
+    assert leftovers(hosts) == []
+
+
+def test_remove_leaves_no_temp_files(hosts: Path, tmp_path: Path) -> None:
+    run(hosts, "apply", str(block_file(tmp_path, GOOD)))
+    for name in leftovers(hosts):
+        (hosts.parent / name).unlink()
+    result = run(hosts, "remove")
+    assert result.returncode == 0, result.stderr
+    assert leftovers(hosts) == []
