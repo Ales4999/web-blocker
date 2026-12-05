@@ -4,10 +4,12 @@
 web-blocker is friction for a moment of urge, not a lock. Every layer needs an admin password to undo, and that delay is usually enough. It does not stop a determined admin, malware, another device, or a VPN or proxy that bypasses the system's name lookup.
 
 ## 1. Use a standard account every day (the only real lock)
+Optional, and best done once the block works.
+
 If your daily account is an admin, you can remove the profile and run `sudo` whenever you like. A standard (non-admin) account can't.
 1. System Settings > Users & Groups > Add User: create a second account, type **Administrator**, with a password you don't use anywhere else.
 2. Log in as the new admin, then in Users & Groups turn **off** "Allow this user to administer this computer" for your daily account.
-3. Set up web-blocker from the daily account. `web-blocker apply` runs as you. Approving the profile asks for an admin: enter the second account's name and password. A standard account can't use `sudo`, so for each printed `sudo` line switch to the admin in Terminal first (`su <admin-name>`, its password), paste the line, then `exit`.
+3. Set up web-blocker from the daily account. `web-blocker apply` runs as you. Approving the profile asks for an admin: enter the second account's name and password. A standard account can't use `sudo`, so for each printed `sudo` line switch to the admin in Terminal first: type `su <admin-name>` and the admin password, paste the line, then type `exit` to return to your account.
 4. Make the admin password hard to reach: give it to someone you trust, or write it down and store it away from the desk.
 
 Keep the admin password recoverable. Losing it means a macOS recovery to get admin rights back.
