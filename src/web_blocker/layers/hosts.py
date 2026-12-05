@@ -14,10 +14,12 @@ MARKER_END = "# <<< web-blocker"
 APPLIER = Path(str(resources.files("web_blocker").joinpath("libexec", "web-blocker-apply")))
 BLOCK_FILE = "hosts-block.txt"
 SAMPLE_SIZE = 3
+MAX_LINES = 200_000  # mirrors MAX_LINES in libexec/web-blocker-apply
 
 
 def block_lines(plan: BlockPlan) -> list[str]:
-    return [line for name in plan.hosts_names for line in (f"0.0.0.0 {name}", f":: {name}")]
+    curated = [line for name in plan.hosts_names for line in (f"0.0.0.0 {name}", f":: {name}")]
+    return curated + [f"0.0.0.0 {name}" for name in plan.imported_names]
 
 
 def installed_block(hosts_text: str) -> list[str] | None:

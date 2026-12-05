@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from importlib import resources
 
@@ -25,6 +26,7 @@ class BlockPlan:
     block_urls: tuple[str, ...]  # browsers: host[/path], no scheme
     allow_domains: tuple[str, ...]  # browsers: exceptions; removed from hosts
     hosts_names: tuple[str, ...]  # final exact names for /etc/hosts
+    imported_names: tuple[str, ...] = ()  # hosts only, IPv4 lines (spec 0006)
 
 
 def normalize_host(raw: str) -> str:
@@ -61,8 +63,11 @@ def load_preset(name: str) -> dict[str, tuple[str, ...]]:
     return {key: tuple(data.get(key, [])) for key in ("domains", "hosts_extra", "urls")}
 
 
-def compile_plan(config: Config) -> BlockPlan:
-    """Expand presets, merge user lists, normalize, dedupe, sort. Raises ConfigError."""
+def compile_plan(config: Config, imported: Iterable[str] = ()) -> BlockPlan:
+    """Expand presets, merge user lists, normalize, dedupe, sort. Raises ConfigError.
+
+    `imported` are already-normalized names from imports.load_imported.
+    """
     errors: list[str] = []
     sources: dict[str, list[tuple[str, str]]] = {"domains": [], "hosts_extra": [], "urls": []}
     for preset in sorted(set(config.presets)):
@@ -100,4 +105,5 @@ def compile_plan(config: Config) -> BlockPlan:
         block_urls=tuple(sorted(urls)),
         allow_domains=tuple(sorted(allow)),
         hosts_names=tuple(sorted(hosts_names)),
+        imported_names=tuple(sorted(set(imported) - allow - hosts_names)),
     )
