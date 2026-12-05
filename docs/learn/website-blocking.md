@@ -99,7 +99,7 @@ your config.toml ──web-blocker apply──▶ build/hosts-block.txt ──su
   - `set -euo pipefail`: stop at the first error, so a broken run fails loudly instead of half-applying.
   - It refuses to run if the hosts file is a link, isn't owned by `root:wheel`, or is writable by others.
   - It checks there's zero or one marker pair, in order. A start marker without an end would otherwise delete everything after it.
-  - It builds the whole new file in a temporary file, then writes it in one go, then locks it with `chflags schg`.
+  - It builds the whole new file in a temporary file next to `/etc/hosts`, then swaps it in with one `mv` (a rename: anything reading the file sees the old one or the new one, never half), then locks it with `chflags schg`. Interrupt signals (Ctrl-C) are ignored during the swap.
 - **Example:** with a stray `# >>> web-blocker` line and no end marker, the script prints `unbalanced or duplicate web-blocker markers in /etc/hosts; fix by hand`, exits 4 and changes nothing.
 
 ### How does the change take effect?
