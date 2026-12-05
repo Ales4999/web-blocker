@@ -7,22 +7,24 @@ Layered website blocking for macOS, built from one TOML config. You list what to
 - a block for `/etc/hosts` (every app, Safari included), written by a small root script that checks its input and locks the file
 - one configuration profile with browser policies for Firefox-family (Firefox, Zen, LibreWolf) and Chromium-family (Chrome, Brave, Edge, Arc) browsers, optionally locking their DNS to a filtering provider
 
-The tool never asks for your password. It prints the one `sudo` command and opens the profile; you approve both. Undoing the block needs an admin password, which is the point: it's friction that outlasts an urge. See [What each layer stops](#what-each-layer-stops) and [docs/hardening.md](docs/hardening.md) for what it doesn't stop.
+The tool never asks for your password. It prints the one `sudo` command and opens the profile; you approve both. Undoing the block needs an admin password, which is the point: it's friction that outlasts an urge. New to these terms? The hosts file is a text file macOS checks before looking a name up on the internet; a configuration profile is a settings file you approve in System Settings. The [glossary](docs/learn/README.md#glossary) explains the rest. See [What each layer stops](#what-each-layer-stops) and [docs/hardening.md](docs/hardening.md) for what it doesn't stop.
 
 ## Requirements
 - macOS 11 or later, and an admin password (for the profile and the one `sudo` command)
-- [uv](https://docs.astral.sh/uv/) (it fetches Python 3.11+ if you don't have it)
-- git, to clone this repository
+- [uv](https://docs.astral.sh/uv/) (it fetches Python 3.11+ if you don't have it). To install it, run `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`), then open a new Terminal window.
+- git, to clone this repository. If you don't have it, macOS offers to install it the first time you run `git`.
+
+Every command below goes in Terminal (Applications > Utilities > Terminal).
 
 ## Install
-Clone this repository, then from its folder:
-
 ```sh
+git clone https://github.com/Ales4999/web-blocker.git
+cd web-blocker
 uv tool install .
 web-blocker --version
 ```
 
-If `web-blocker` isn't found, run `uv tool update-shell` and open a new terminal.
+The last line prints a version number. If it says `command not found: web-blocker`, run `uv tool update-shell` and open a new terminal.
 
 ## Quick start
 1. Create the config file:
@@ -51,11 +53,23 @@ If `web-blocker` isn't found, run `uv tool update-shell` and open a new terminal
    domains = ["music.youtube.com"]
    ```
 
-3. Build the block: `web-blocker apply`. It writes the files to `~/.local/state/web-blocker/build/`, opens the profile, and prints your steps.
-4. Approve the profile: System Settings > General > Device Management, select the web-blocker profile, Install, enter your password.
-5. Run the `sudo` lines that `apply` printed, copied exactly. The first time, the install step creates `/usr/local/sbin` if needed and installs the root script at `/usr/local/sbin/web-blocker-apply`; the last line writes the hosts block. If `apply` refuses to print these lines because a folder above `/usr/local/sbin` isn't root-owned (common on Intel Macs with Homebrew), see [hardening](docs/hardening.md#6-the-install-folder).
+3. Build the block: `web-blocker apply`. It writes the files to `~/.local/state/web-blocker/build/`, opens the profile, and prints numbered steps: the `sudo` lines first, then the profile. Steps 4 and 5 below are the same steps, in the same order.
+4. Run the `sudo` lines that `apply` printed, one at a time, in order, copied exactly. When asked, type your admin password; Terminal shows nothing while you type. The first time, the install step creates `/usr/local/sbin` if needed and installs the root script at `/usr/local/sbin/web-blocker-apply`; the last line writes the hosts block. If `apply` refuses to print these lines because a folder above `/usr/local/sbin` isn't root-owned (common on Intel Macs with Homebrew), see [hardening](docs/hardening.md#6-the-install-folder).
+5. Approve the profile: System Settings > General > Device Management (macOS 11–12: System Preferences > Profiles), select the web-blocker profile, Install, enter your password. If no profile is waiting there, run `open ~/.local/state/web-blocker/build/web-blocker-browsers.mobileconfig` and look again.
 6. Quit and reopen your browsers (they read policies at start-up).
-7. Check: `web-blocker verify`. Every check line should start with `ok`, then a `N/N checks passed` total; it exits 1 if any check fails and says which.
+7. Check: `web-blocker verify`. Every check line should start with `ok`, then a `N/N checks passed` total:
+
+   ```text
+   ok   hosts block present
+   ok   hosts block matches plan
+   ok   hosts locked: flags: schg
+   …
+   ok   policy landed: firefox
+
+   7/7 checks passed
+   ```
+
+   A `FAIL` on a `hosts` line means step 4 wasn't run (or ran on an older build: run `apply` again and its new `sudo` line). A `FAIL` on `policy landed` means the profile isn't approved yet (step 5) or is from an older build. `verify` exits 1 if any check fails.
 
 ### Config reference
 | Key | Values | Default |
