@@ -166,3 +166,21 @@ def test_remove_leaves_no_temp_files(hosts: Path, tmp_path: Path) -> None:
     result = run(hosts, "remove")
     assert result.returncode == 0, result.stderr
     assert leftovers(hosts) == []
+
+
+def test_apply_replaces_hosts_in_one_rename(hosts: Path, tmp_path: Path) -> None:
+    # A rename swaps the whole file at once: readers and crashes see old or new, never half (0014).
+    before = hosts.stat().st_ino
+    assert run(hosts, "apply", str(block_file(tmp_path, GOOD))).returncode == 0
+    assert hosts.stat().st_ino != before
+    assert hosts.stat().st_mode & 0o777 == 0o644
+    assert hosts.read_text().startswith(BASE)
+
+
+def test_remove_replaces_hosts_in_one_rename(hosts: Path, tmp_path: Path) -> None:
+    assert run(hosts, "apply", str(block_file(tmp_path, GOOD))).returncode == 0
+    before = hosts.stat().st_ino
+    assert run(hosts, "remove").returncode == 0
+    assert hosts.stat().st_ino != before
+    assert hosts.stat().st_mode & 0o777 == 0o644
+    assert hosts.read_text() == BASE
