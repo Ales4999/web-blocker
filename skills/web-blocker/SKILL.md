@@ -68,11 +68,11 @@ Run `web-blocker import update`. It downloads the pinned StevenBlack files and c
 
 ### 5. Build the block
 Run `web-blocker apply`. It writes the generated files to its build folder, opens the profile so System Settings shows it, and prints the human steps. Relay those steps to the user exactly as printed:
-1. If shown, the `sudo install …` line that installs the root applier.
+1. If shown, the two `sudo install …` lines that create `/usr/local/sbin` and install the root applier.
 2. `sudo /usr/local/sbin/web-blocker-apply apply <file>` to write the hosts block.
 3. Approve the profile in System Settings > General > Device Management.
 
-Then wait until the user says they're done. Use `web-blocker apply --no-open` when they only want to regenerate files.
+Then wait until the user says they're done. Use `web-blocker apply --no-open` when they only want to regenerate files. If `apply` exits 2 saying a folder is not owned by root, relay that message and point to docs/hardening.md; don't suggest changing folder owners yourself.
 
 ### 6. Verify
 Run `web-blocker verify`. Each line is `ok` or `FAIL` with a detail; the last line counts the passes. For each `FAIL`, say which step it points to:
