@@ -35,7 +35,7 @@ flowchart TD
 ### 1. Does the browser allow this URL?
 - **Concept:** this check runs inside the browser, before any network traffic, and each browser family has its own policy engine. Both read enterprise policies at start-up from managed preferences that a configuration profile put there.
   - **Firefox family** (Firefox, Zen, LibreWolf) tests each URL against `WebsiteFilter` match patterns. A match in `Exceptions` wins over a match in `Block`.
-  - **Chromium family** (Chrome, Brave, Edge, Arc) tests it against `URLBlocklist` and `URLAllowlist`. The allow list wins.
+  - **Chromium family** (Chrome, Brave, Edge, Arc) tests it against `URLBlocklist` and `URLAllowlist`. The more specific rule wins; on a tie, the allow list wins.
   - **Safari** has no such policy; macOS's Screen Time content filter is its equivalent ([hardening](../hardening.md)).
 - **Example:** with `domains = ["example.com"]`, Firefox gets the patterns `*://example.com/*` and `*://*.example.com/*`, so `https://www.example.com/page` shows the blocked page and no request leaves the Mac.
 
@@ -43,7 +43,7 @@ flowchart TD
 - **Concept:** before connecting, a program must turn the name into an IP address. On macOS it asks the system resolver (`getaddrinfo()`, served by the `mDNSResponder` service).
   - The resolver reads `/etc/hosts` **before** asking any DNS server, so a line `0.0.0.0 www.example.com` wins.
   - Safari and almost every other app use this resolver, so the hosts file covers them.
-  - Browsers using DNS over HTTPS skip the system resolver, except that Firefox reads `/etc/hosts` at start-up and sends the names it finds there to the system resolver anyway (pref `network.trr.exclude-etc-hosts`, on by default).
+  - Browsers using DNS over HTTPS skip the system resolver, except that Firefox never sends names listed in `/etc/hosts` over DoH: it resolves them through the system, which returns the hosts entry ([Mozilla DoH docs](https://firefox-source-docs.mozilla.org/networking/dns/dns-over-https-trr.html)).
 - **Example:** with the block installed, `dscacheutil -q host -a name www.example.com` (which asks the system resolver) prints `ip_address: 0.0.0.0`, while `dig +short www.example.com` (which asks a DNS server directly) prints the real address.
 
 ### 3. Which DNS server answers everything else?
@@ -59,7 +59,7 @@ flowchart TD
 
 ## What `web-blocker apply` builds
 - **Concept:** `apply` reads your config, expands presets, and writes two files to a build folder. It never runs `sudo` and never edits the system: it prints the commands you run.
-  - `hosts-block.txt`: the lines for the hosts file, two per name (`0.0.0.0` and `::`). Each domain also gets its `www.` name; `hosts_extra` adds exact names.
+  - `hosts-block.txt`: the lines for the hosts file, two per name (`0.0.0.0` and `::`), except names from `[import]`, which get only the `0.0.0.0` line, as the StevenBlack lists ship them, so those names may still be reachable over IPv6. Each domain also gets its `www.` name; `hosts_extra` adds exact names.
   - `web-blocker-browsers.mobileconfig`: one profile with a payload per browser you listed.
   - `web-blocker verify` then checks that what's installed matches what was built.
 - **Example:** a config with `presets = ["youtube"]`, `domains = ["example.com"]` builds a `hosts-block.txt` of 22 lines (11 names × 2). `music.youtube.com` isn't among them, so it stays open without any allow rule.
@@ -103,7 +103,7 @@ your config.toml ──web-blocker apply──▶ build/hosts-block.txt ──su
 - **Example:** with a stray `# >>> web-blocker` line and no end marker, the script prints `unbalanced or duplicate web-blocker markers in /etc/hosts; fix by hand`, exits 4 and changes nothing.
 
 ### How does the change take effect?
-- **Concept:** macOS caches recent answers, so an old real address keeps working until the cache expires. The script empties the cache and tells `mDNSResponder` to reload. Browsers read policies (and Firefox reads hosts) only at start-up, so quit and reopen them.
+- **Concept:** macOS caches recent answers, so an old real address keeps working until the cache expires. The script empties the cache and tells `mDNSResponder` to reload. Firefox reads policies at start-up; Chromium browsers may pick changes up while running, but not reliably, so quit and reopen every browser.
 - **Example:** after the write the script runs `dscacheutil -flushcache` and `killall -HUP mDNSResponder`. Then `web-blocker verify` resolves a few blocked names and expects `0.0.0.0`.
 
 ### Why are there no wildcards in the hosts file?
@@ -189,7 +189,7 @@ The system resolver checks `/etc/hosts` before any server. `dig` is a DNS client
 
 <details><summary>2. A Firefox-family browser uses DNS over HTTPS only. How can <code>/etc/hosts</code> still affect it?</summary>
 
-At start-up it reads the hosts file and excludes those names from DoH (`network.trr.exclude-etc-hosts`, on by default), resolving them through the system resolver, which returns the hosts entry.
+Names listed in the hosts file are excluded from DoH and resolved through the system resolver, which returns the hosts entry ([Mozilla DoH docs](https://firefox-source-docs.mozilla.org/networking/dns/dns-over-https-trr.html)).
 </details>
 
 <details><summary>3. Why both <code>0.0.0.0</code> and <code>::</code> lines?</summary>
