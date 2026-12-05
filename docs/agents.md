@@ -8,7 +8,7 @@ This page is for people who use the tool. If you want to change the code, read [
 You run this yourself, before handing over to the agent. You need [uv](https://docs.astral.sh/uv/) and git ([README requirements](../README.md#requirements)).
 
 ```sh
-git clone https://github.com/Ales4999/web-blocker.git
+git clone <repo-url>   # the HTTPS address from the Code button on the repository page
 cd web-blocker
 uv tool install .
 web-blocker --version
