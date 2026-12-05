@@ -52,10 +52,10 @@ If `web-blocker` isn't found, run `uv tool update-shell` and open a new terminal
    ```
 
 3. Build the block: `web-blocker apply`. It writes the files to `~/.local/state/web-blocker/build/`, opens the profile, and prints your steps.
-4. Approve the profile: System Settings > General > Device Management, select the web-blocker profile, Install, enter your password.
+4. Approve the profile: System Settings > General > Device Management (macOS 11–12: System Preferences > Profiles), select the web-blocker profile, Install, enter your password.
 5. Run the `sudo` lines that `apply` printed, copied exactly. The first time there are two: one installs the root script at `/usr/local/sbin/web-blocker-apply`, the other writes the hosts block.
 6. Quit and reopen your browsers (they read policies at start-up).
-7. Check: `web-blocker verify`. Every line should start with `ok`; it exits 1 if any check fails and says which.
+7. Check: `web-blocker verify`. Every check line should start with `ok`, then a `N/N checks passed` total; it exits 1 if any check fails and says which.
 
 ### Config reference
 | Key | Values | Default |
@@ -71,6 +71,7 @@ If `web-blocker` isn't found, run `uv tool update-shell` and open a new terminal
 | `[dns] provider` | `cloudflare-family`, `none`, or an `https://` DoH URL (browsers only, locked) | `none` |
 | `[import] stevenblack` | `porn`, `gambling`, `social`, `fakenews` (large community lists, hosts only) | none |
 | `[profile] display_name` | name shown in Device Management | `web-blocker` |
+| `[profile] identifier` | reverse-DNS root for the profile's identifiers; changing it installs a separate profile instead of replacing yours | `local.web-blocker` |
 
 With `[import]` set, run `web-blocker import update` once before `apply`. It downloads lists pinned to one StevenBlack release and checks their hashes; it's the only command that uses the network. Config errors are all printed at once, one per line, and `apply` exits 2.
 
