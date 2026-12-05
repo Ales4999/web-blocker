@@ -46,6 +46,19 @@ def test_allow_removes_exact_name_from_hosts_and_is_kept_for_browsers() -> None:
     assert plan.allow_domains == ("x.d.com",)
 
 
+def test_allow_also_removes_subdomains_from_hosts() -> None:
+    block = {"domains": ["d.com", "e.com"], "hosts_extra": ["m.d.com", "notd.com"]}
+    plan = plan_of(block, allow=["d.com"])
+    assert plan.hosts_names == ("e.com", "notd.com", "www.e.com")
+    assert plan.block_domains == ("d.com", "e.com")  # browsers: the allow rule wins there
+
+
+def test_allow_also_removes_imported_subdomains() -> None:
+    config = parse_config({"schema": 1, "allow": {"domains": ["d.com"]}})
+    plan = compile_plan(config, imported=["ads.d.com", "d.com", "x.com"])
+    assert plan.imported_names == ("x.com",)
+
+
 def test_allow_can_carve_www_out_of_a_domain() -> None:
     plan = plan_of({"domains": ["d.com"]}, allow=["www.d.com"])
     assert plan.hosts_names == ("d.com",)

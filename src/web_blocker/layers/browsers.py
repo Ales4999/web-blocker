@@ -116,6 +116,7 @@ class BrowsersLayer:
             "PayloadType": "Configuration",
             "PayloadVersion": 1,
             "PayloadScope": "System",
+            "PayloadRemovalDisallowed": True,  # removing it asks for an admin password (0013)
             "PayloadIdentifier": root,
             "PayloadUUID": payload_uuid(root),
             "PayloadDisplayName": f"{plan.display_name}: browser policies",

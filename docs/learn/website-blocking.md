@@ -204,7 +204,7 @@ Anything running as you can edit files you own. Running such a file as root woul
 
 <details><summary>5. You want to block a site but keep one of its subdomains open. How does each layer do it?</summary>
 
-Browser policy: Block covers the domain and every subdomain; an `[allow]` entry becomes an Exception (Firefox) or allow-list entry (Chromium), which wins. Hosts: it lists only the domain and its `www.` name, so the subdomain is open simply because it isn't listed.
+Browser policy: Block covers the domain and every subdomain; an `[allow]` entry becomes an Exception (Firefox) or allow-list entry (Chromium), which wins. Hosts: it lists only the domain and its `www.` name, so the subdomain is open simply because it isn't listed. (An allowed domain also drops itself and its subdomains from the hosts block, if a preset listed them.)
 </details>
 
 <details><summary>6. Why not a firewall rule by IP address?</summary>
