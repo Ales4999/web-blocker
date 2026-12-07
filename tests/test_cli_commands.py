@@ -127,9 +127,15 @@ def test_apply_prints_quoted_sudo_lines(h: Harness, capsys: pytest.CaptureFixtur
     out = capsys.readouterr().out
     block = shlex.quote(str(build / BLOCK_FILE))
     digest = hashlib.sha256((build / BLOCK_FILE).read_bytes()).hexdigest()
-    assert f"/usr/bin/sudo {INSTALLED_APPLIER} apply {block} {digest}" in out
+    assert f"/usr/bin/sudo {INSTALLED_APPLIER} apply {block} {digest}" not in out  # missing
     assert "Device Management" in out
-    assert "/usr/bin/sudo /usr/bin/install -o root -g wheel -m 755" in out  # applier missing
+    assert "/usr/bin/sudo /usr/bin/install -o root -g wheel -m 755" in out
+    current = h.tmp / "installed"
+    current.write_bytes(APPLIER.read_bytes())
+    main(
+        ["apply", "--config", str(h.config), "--build-dir", str(build), "--no-open"], h.env(current)
+    )
+    assert f"/usr/bin/sudo {INSTALLED_APPLIER} apply {block} {digest}" in capsys.readouterr().out
 
 
 def test_apply_skips_install_line_when_applier_current(
@@ -204,10 +210,10 @@ def _install_lines_for(h: Harness, installed: Path, capsys: pytest.CaptureFixtur
     return "/usr/bin/install -o root" in capsys.readouterr().out
 
 
-def test_symlinked_applier_is_reinstalled(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+def test_symlinked_applier_is_refused(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     link = h.tmp / "link"
-    link.symlink_to(_installed_copy(h))
-    assert _install_lines_for(h, link, capsys)
+    link.symlink_to(_installed_copy(h))  # spec 0020: refused, no longer reinstalled over
+    assert not _install_lines_for(h, link, capsys)
 
 
 def test_hard_linked_applier_is_reinstalled(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
@@ -328,13 +334,104 @@ def test_verify_exit_0_when_everything_landed(h: Harness) -> None:
 def test_rollback_prints_steps_and_writes_nothing(
     h: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    installed = _installed_copy(h)
     before = sorted(h.tmp.rglob("*"))
-    assert h.run("rollback") == 0
+    assert h.run("rollback", installed=installed) == 0
     out = capsys.readouterr().out
     assert f"/usr/bin/sudo {INSTALLED_APPLIER} remove" in out
     assert "web-blocker: browser policies" in out
     assert sorted(h.tmp.rglob("*")) == before
     assert h.opened == []
+
+
+# --- spec 0020: rollback and reinstall paths, printed names ---
+
+
+def test_rollback_refuses_root_line_when_install_dir_unsafe(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.unsafe = Path("/usr/local")
+    assert h.run("rollback", installed=_installed_copy(h)) == 2
+    captured = capsys.readouterr()
+    assert "remove" not in captured.out
+    assert "browser policies" in captured.out  # the profile step is still shown
+    assert "/usr/local" in captured.err
+
+
+@pytest.mark.parametrize("kind", ["missing", "writable", "symlink"])
+def test_rollback_refuses_untrusted_applier(
+    h: Harness, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    installed = h.tmp / "missing-applier"
+    if kind == "writable":
+        installed = _installed_copy(h)
+        installed.chmod(0o777)
+    elif kind == "symlink":
+        installed = h.tmp / "link"
+        installed.symlink_to(_installed_copy(h))
+    assert h.run("rollback", installed=installed) == 2
+    captured = capsys.readouterr()
+    assert "remove" not in captured.out
+    assert str(installed) in captured.err
+
+
+def test_rollback_accepts_older_trusted_applier(h: Harness) -> None:
+    old = h.tmp / "old"
+    old.write_text("#!/bin/sh\n# older release\n")
+    assert h.run("rollback", installed=old) == 0  # an older applier can still remove
+
+
+def test_apply_refuses_when_installed_path_is_not_a_file(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = h.tmp / "dir"
+    target.mkdir()
+    link = h.tmp / "link"
+    link.symlink_to(target)  # `install` would copy into the folder, leaving the link
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open", installed=link) == 2
+    captured = capsys.readouterr()
+    assert "/usr/bin/install" not in captured.out
+    assert " apply " not in captured.out
+    assert str(link) in captured.err
+
+
+# --- spec 0020, Codex round 3 ---
+
+
+def test_install_run_prints_no_apply_line(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open") == 0
+    out = capsys.readouterr().out
+    assert "/usr/bin/install -o root" in out
+    assert f"{INSTALLED_APPLIER} apply" not in out
+    assert "web-blocker apply again" in out
+    assert "web-blocker verify" not in out
+
+
+def test_apply_refuses_package_applier_with_allow_acl(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.acl = {APPLIER}
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open") == 2
+    captured = capsys.readouterr()
+    assert "/usr/bin/install" not in captured.out
+    assert "ACL" in captured.err and str(APPLIER) in captured.err
+
+
+def test_package_applier_acl_ignored_when_installed_copy_current(h: Harness) -> None:
+    h.acl = {APPLIER}
+    current = h.tmp / "installed"
+    current.write_bytes(APPLIER.read_bytes())
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open", installed=current) == 0
+
+
+def test_config_errors_escape_control_characters(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.config.write_text(CONFIG + '\n"x\\nsudo rm -rf /" = 1\n')
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open") == 2
+    err = capsys.readouterr().err
+    assert not any(line.startswith("sudo") for line in err.splitlines())
+    assert "\\nsudo" in err
 
 
 @pytest.mark.parametrize("command", ["apply", "rollback"])

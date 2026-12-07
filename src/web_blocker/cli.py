@@ -137,8 +137,13 @@ def _config(path: Path) -> Config | None:
         print(f"config not found: {path.expanduser()}", file=sys.stderr)
     except ConfigError as exc:
         for error in exc.errors:
-            print(f"config error: {error}", file=sys.stderr)
+            print(f"config error: {_shown(error)}", file=sys.stderr)
     return None
+
+
+def _shown(text: str) -> str:
+    """Escape control characters so config text can't forge printed lines (spec 0020)."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
 
 
 def _load(path: Path, with_imports: bool = True) -> BlockPlan | None:
@@ -152,10 +157,10 @@ def _load(path: Path, with_imports: bool = True) -> BlockPlan | None:
             imported, _ = imports.load_imported(cfg.imports, imports.default_cache_dir())
         return compile_plan(cfg, imported)
     except imports.ImportFailed as exc:
-        print(f"import error: {exc}", file=sys.stderr)
+        print(f"import error: {_shown(str(exc))}", file=sys.stderr)
     except ConfigError as exc:
         for error in exc.errors:
-            print(f"config error: {error}", file=sys.stderr)
+            print(f"config error: {_shown(error)}", file=sys.stderr)
     return None
 
 
@@ -187,6 +192,45 @@ def _applier_current(installed: Path, env: Env) -> bool:
         return False
 
 
+def _root_path_problem(env: Env, need_applier: bool) -> str | None:
+    """Why the printed root lines can't be trusted, or None (specs 0012, 0018, 0020).
+
+    need_applier: the line runs the installed applier as it is (rollback), so it must be a
+    root-owned file only root can change; its bytes may be an older release.
+    """
+    unsafe = env.unsafe_dir(INSTALLED_APPLIER)
+    if unsafe is not None:
+        return (
+            f"{unsafe} is not owned by root, is writable by group or others, is a symlink,"
+            " or has an ACL that grants access, so a program running as you could replace"
+            f" the root applier in {INSTALLED_APPLIER.parent}"
+        )
+    installed = env.installed_applier
+    try:
+        st = installed.lstat()
+    except FileNotFoundError:
+        return f"{installed} is missing, so there is nothing to run" if need_applier else None
+    except OSError:
+        return f"could not check {installed}"
+    if not stat.S_ISREG(st.st_mode):
+        return (
+            f"{installed} exists but is not a regular file (a symlink or a folder?);"
+            " check what it is and remove it as an admin before installing"
+        )
+    if need_applier and (
+        _unsafe_entry(st, env.root_uid) or st.st_nlink != 1 or env.acl_allows(installed)
+    ):
+        return f"{installed} is not a root-owned file that only root can change"
+    return None
+
+
+def _refuse(problem: str) -> None:
+    print(
+        f"web-blocker: not printing the hosts sudo lines: {problem}. See docs/hardening.md.",
+        file=sys.stderr,
+    )
+
+
 def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
     lines = len(block_lines(plan)) if plan.hosts else 0
     if lines > MAX_LINES:
@@ -206,23 +250,34 @@ def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
     _write(build, artifacts)
     print(f"Wrote {len(artifacts)} artifact(s) to {build}")
     steps: list[str] = []
-    refused: Path | None = None
+    refused: str | None = None
+    install_first = False
     applier = shlex.quote(str(INSTALLED_APPLIER))  # printed path; env's is only read
     for artifact in artifacts:
         path = build / artifact.relpath
         if artifact.install == "root-applier":
-            unsafe = env.unsafe_dir(INSTALLED_APPLIER)
-            if unsafe is not None:
-                refused = unsafe
+            refused = _root_path_problem(env, need_applier=False)
+            if refused is not None:
                 continue
             if not _applier_current(env.installed_applier, env):
+                # install copies the source's ACL to the root copy (spec 0020).
+                if env.acl_allows(APPLIER):
+                    refused = (
+                        f"{APPLIER} has an ACL entry that grants access, and install would"
+                        f" copy it to {INSTALLED_APPLIER}; remove it (chmod -N {APPLIER})"
+                    )
+                    continue
                 folder = shlex.quote(str(INSTALLED_APPLIER.parent))
                 steps.append(
                     "Install or update the root applier (once per release):\n"
                     f"  {SUDO} {INSTALL} -d -o root -g wheel -m 755 {folder}\n"
                     f"  {SUDO} {INSTALL} -o root -g wheel -m 755"
-                    f" {shlex.quote(str(APPLIER))} {applier}"
+                    f" {shlex.quote(str(APPLIER))} {applier}\n"
+                    "  Then run web-blocker apply again: it checks the installed copy"
+                    " before it prints the line that runs it."
                 )
+                install_first = True  # no apply line until a rerun sees the new copy
+                continue
             digest = hashlib.sha256(artifact.content).hexdigest()
             steps.append(
                 "Apply the hosts block:\n"
@@ -240,13 +295,10 @@ def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
         for n, step in enumerate(steps, 1):
             print(f"{n}. {step}")
     if refused is not None:
-        print(
-            f"web-blocker: not printing the hosts sudo lines: {refused} is not owned by root or is"
-            " writable by group or others, so a program running as you could replace the root"
-            f" applier in {INSTALLED_APPLIER.parent}. See docs/hardening.md.",
-            file=sys.stderr,
-        )
+        _refuse(refused)
         return EXIT_USAGE
+    if install_first:
+        return EXIT_OK
     print("\nThen run: web-blocker verify")
     return EXIT_OK
 
@@ -261,10 +313,22 @@ def cmd_verify(plan: BlockPlan, env: Env) -> int:
     return EXIT_CHECK_FAILED if failed else EXIT_OK
 
 
-def cmd_rollback(plan: BlockPlan) -> int:
-    print("To remove the block (you run these):")
-    print(f"1. Remove the hosts block:\n  {SUDO} {shlex.quote(str(INSTALLED_APPLIER))} remove")
-    print(f'2. Remove the profile "{plan.display_name}: browser policies" in {DEVICE_MANAGEMENT}')
+def cmd_rollback(plan: BlockPlan, env: Env) -> int:
+    problem = _root_path_problem(env, need_applier=True)
+    steps = (
+        []
+        if problem
+        else [f"Remove the hosts block:\n  {SUDO} {shlex.quote(str(INSTALLED_APPLIER))} remove"]
+    )
+    steps.append(
+        f'Remove the profile "{plan.display_name}: browser policies" in {DEVICE_MANAGEMENT}'
+    )
+    print("To undo the block (you run these):")
+    for n, step in enumerate(steps, 1):
+        print(f"{n}. {step}")
+    if problem:
+        _refuse(problem)
+        return EXIT_USAGE
     return EXIT_OK
 
 
@@ -301,4 +365,4 @@ def main(argv: Sequence[str] | None = None, env: Env | None = None) -> int:
         return cmd_apply(plan, args.build_dir or default_build_dir(), args.no_open, env)
     if args.command == "verify":
         return cmd_verify(plan, env)
-    return cmd_rollback(plan)
+    return cmd_rollback(plan, env)

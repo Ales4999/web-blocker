@@ -100,3 +100,10 @@ def test_load_config_reports_toml_syntax_errors(tmp_path: Path) -> None:
     with pytest.raises(ConfigError) as exc:
         load_config(path)
     assert "config.toml" in exc.value.errors[0]
+
+
+@pytest.mark.parametrize("key", ["display_name", "identifier"])
+def test_profile_strings_must_be_printable(key: str) -> None:
+    value = "x\n2. /usr/bin/sudo evil" if key == "display_name" else "org.example\x1b[2K"
+    errors = errors_of({"schema": 1, "profile": {key: value}})
+    assert any(f"profile.{key}" in e and "printable" in e for e in errors)

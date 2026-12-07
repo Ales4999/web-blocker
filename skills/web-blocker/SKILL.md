@@ -68,7 +68,7 @@ Run `web-blocker import update`. It downloads the pinned StevenBlack files and c
 
 ### 5. Build the block
 Run `web-blocker apply`. It writes the generated files to its build folder, opens the profile so System Settings shows it, and prints the human steps. Relay those steps to the user exactly as printed:
-1. If shown, the two `/usr/bin/sudo /usr/bin/install …` lines that create `/usr/local/sbin` and install the root applier.
+1. If shown, the two `/usr/bin/sudo /usr/bin/install …` lines that create `/usr/local/sbin` and install the root applier. That run prints no apply line: once the user has run them, run `web-blocker apply` again, which checks the installed copy and then prints the line below.
 2. `/usr/bin/sudo /usr/local/sbin/web-blocker-apply apply <file> <sha256>` to write the hosts block. The hash binds the line to the file `apply` just built: if the applier reports a checksum mismatch, run `web-blocker apply` again and relay the new line; never edit the hash.
 3. Approve the profile in System Settings > General > Device Management (macOS 13–14: System Settings > Privacy & Security > Profiles; macOS 11–12: System Preferences > Profiles).
 
@@ -81,7 +81,7 @@ Run `web-blocker verify`. Each line is `ok` or `FAIL` with a detail; the last li
 Policies reach a browser on its next start; ask the user to quit and reopen it, then test a blocked site.
 
 ## Undo
-Run `web-blocker rollback`. It changes nothing; it prints the two steps the user runs: the `sudo … remove` line and removing the profile in Device Management.
+Run `web-blocker rollback`. It changes nothing; it prints the two steps the user runs: the `sudo … remove` line and removing the profile in Device Management. If it exits 2 it printed only the profile step: relay its message (the root script or its folder can't be trusted, see docs/hardening.md section 6); never write the `sudo` line yourself.
 
 ## Exit codes
 `0` ok · `1` `verify` found a failing check · `2` usage, config or import error (every error is printed on its own line; fix the config and rerun).

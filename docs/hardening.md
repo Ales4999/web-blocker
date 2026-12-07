@@ -6,7 +6,8 @@ web-blocker is friction for a moment of urge, not a lock. Every layer needs an a
 ### What the install checks cover, and what they can't
 Between `web-blocker apply` and the `sudo` lines you paste, a program running as you could try to get its own code run as root, or to weaken the block quietly. `apply` closes the paths it can see:
 - It prints the `sudo` lines only when every folder above `/usr/local/sbin/web-blocker-apply` is root-owned, not a symlink, not writable by group or others, and carries no ACL entry that grants access.
-- It treats the installed applier as current only when it is one root-owned regular file with the package's exact bytes. Otherwise it prints the install lines again.
+- It treats the installed applier as current only when it is one root-owned regular file with the package's exact bytes. Otherwise it prints the install lines and stops there: the line that runs the applier comes only from the next `web-blocker apply`, after it has checked the new copy, so a failed install can't leave you running the old file as root.
+- It refuses to print the install lines if the package's own `web-blocker-apply` has an ACL entry that grants access, because `install` copies that ACL onto the root-owned copy. Remove it with `chmod -N` on the file it names.
 - The printed lines start with `/usr/bin/sudo` and `/usr/bin/install`, so a shell alias or an earlier folder in your `PATH` can't stand in for them.
 - The apply line ends with the SHA-256 of the hosts block it just built. The applier refuses a file whose hash differs, so an edit made after `apply` changes nothing.
 
@@ -54,6 +55,8 @@ With `[dns] provider` set, listed browsers send every lookup to that provider ov
 `web-blocker verify` shows which layers are still in place.
 
 ## 6. The install folder
-The root script lives in `/usr/local/sbin`. Whoever can write that folder, or any folder above it, can replace the script and get their code run as root at your next `sudo`. `web-blocker apply` checks that every existing folder on that path is owned by root and not writable by group or others; if one isn't, it still builds the files but prints no `sudo` lines for the hosts block and exits 2.
+The root script lives in `/usr/local/sbin`. Whoever can write that folder, or any folder above it, can replace the script and get their code run as root at your next `sudo`. `web-blocker apply` checks that every existing folder on that path is owned by root, not writable by group or others, not a symlink, and has no ACL entry that grants access; if one isn't, it still builds the files but prints no `sudo` lines for the hosts block and exits 2. It does the same if `/usr/local/sbin/web-blocker-apply` exists but isn't a regular file. `web-blocker rollback` runs the same checks and also needs the installed script to be a root-owned file only root can change; otherwise it prints only the profile step and exits 2.
+
+The root script itself refuses to edit `/etc/hosts` (exit 4) if the file, or `/private/etc`, `/private` or `/`, has an ACL entry that grants access, or if one of those folders isn't root-owned or is writable by group or others: either would let a program running as you change what the lock then keeps. A stock Mac passes. Remove it with `/usr/bin/sudo chmod -N /etc/hosts` and run the line again.
 
 This happens on Intel Macs where Homebrew owns `/usr/local`. Don't change Homebrew's folder owners to get past it: that breaks Homebrew. Use the browser profile layer alone, or ask in an issue so a different install folder can be supported.

@@ -84,6 +84,9 @@ class _Reader:
         if not isinstance(value, str):
             self.errors.append(f"{prefix}.{key}: must be a string")
             return default
+        if not value.isprintable():  # it is printed in the steps the user runs (spec 0020)
+            self.errors.append(f"{prefix}.{key}: must contain only printable characters")
+            return default
         return value
 
     def boolean(self, table: dict[str, Any], prefix: str, key: str, default: bool) -> bool:
