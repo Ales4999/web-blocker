@@ -3,6 +3,17 @@
 ## Threat model
 web-blocker is friction for a moment of urge, not a lock. Every layer needs an admin password to undo, and that delay is usually enough. It does not stop a determined admin, malware, another device, or a VPN or proxy that bypasses the system's name lookup.
 
+### What the install checks cover, and what they can't
+Between `web-blocker apply` and the `sudo` lines you paste, a program running as you could try to get its own code run as root, or to weaken the block quietly. `apply` closes the paths it can see:
+- It prints the `sudo` lines only when every folder above `/usr/local/sbin/web-blocker-apply` is root-owned, not a symlink, not writable by group or others, and carries no ACL entry that grants access.
+- It treats the installed applier as current only when it is one root-owned regular file with the package's exact bytes. Otherwise it prints the install lines again.
+- The printed lines start with `/usr/bin/sudo` and `/usr/bin/install`, so a shell alias or an earlier folder in your `PATH` can't stand in for them.
+- The apply line ends with the SHA-256 of the hosts block it just built. The applier refuses a file whose hash differs, so an edit made after `apply` changes nothing.
+
+What no printed command can defend against: a program running as you can change your shell's startup files or the installed web-blocker package itself, and then print whatever it likes. Keep the package where only you install it, and read each line before you paste it.
+- Never run the lines with `sudo -E`: it passes your environment to root.
+- When System Settings asks you to approve the profile, read its payload list. It should show only browser policies for the browsers in your config.
+
 ## 1. Use a standard account every day (the only real lock)
 Optional, and best done once the block works.
 
@@ -22,7 +33,7 @@ Safari has no policy profile, so only the hosts file covers it, and only for the
 
 ## 3. The hosts lock and what it breaks
 `apply` sets the system immutable flag (`schg`) on `/etc/hosts`, so nothing can edit it, not even root, until the flag is cleared. Tools that write to the hosts file (Docker Desktop, local development domains) fail while it's set. When you need one:
-1. `sudo /usr/local/sbin/web-blocker-apply remove`: removes the block and leaves the file unlocked.
+1. `/usr/bin/sudo /usr/local/sbin/web-blocker-apply remove`: removes the block and leaves the file unlocked.
 2. Let the tool write its entry.
 3. `web-blocker apply`, then run the printed `sudo` line: the block goes back and the file is locked again. Your tool's entries outside the block are kept.
 

@@ -1,3 +1,5 @@
+import hashlib
+import os
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -5,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from web_blocker.cli import INSTALLED_APPLIER, Env, main, unsafe_install_dir
+from web_blocker.cli import INSTALLED_APPLIER, Env, ls_acl_allows, main, unsafe_install_dir
 from web_blocker.config import load_config
 from web_blocker.layers.browsers import PROFILE_FILE, BrowsersLayer
 from web_blocker.layers.hosts import APPLIER, BLOCK_FILE, HostsLayer
@@ -55,6 +57,8 @@ class Harness:
         return self.tmp / "build"
 
     unsafe: Path | None = None
+    root_uid: int = field(default_factory=os.getuid)
+    acl: set[Path] = field(default_factory=set)
 
     def env(self, installed: Path | None = None) -> Env:
         return Env(
@@ -62,6 +66,8 @@ class Harness:
             opener=self.opened.append,
             installed_applier=installed or self.tmp / "missing-applier",
             unsafe_dir=lambda _path: self.unsafe,
+            root_uid=self.root_uid,
+            acl_allows=lambda path: path in self.acl,
         )
 
     def run(self, *argv: str, installed: Path | None = None) -> int:
@@ -120,9 +126,10 @@ def test_apply_prints_quoted_sudo_lines(h: Harness, capsys: pytest.CaptureFixtur
     h.run("apply", "--build-dir", str(build), "--no-open")
     out = capsys.readouterr().out
     block = shlex.quote(str(build / BLOCK_FILE))
-    assert f"sudo {INSTALLED_APPLIER} apply {block}" in out
+    digest = hashlib.sha256((build / BLOCK_FILE).read_bytes()).hexdigest()
+    assert f"/usr/bin/sudo {INSTALLED_APPLIER} apply {block} {digest}" in out
     assert "Device Management" in out
-    assert "sudo install -o root -g wheel -m 755" in out  # applier missing
+    assert "/usr/bin/sudo /usr/bin/install -o root -g wheel -m 755" in out  # applier missing
 
 
 def test_apply_skips_install_line_when_applier_current(
@@ -131,7 +138,7 @@ def test_apply_skips_install_line_when_applier_current(
     current = h.tmp / "installed"
     current.write_bytes(APPLIER.read_bytes())
     h.run("apply", "--build-dir", str(h.build), "--no-open", installed=current)
-    assert "sudo install" not in capsys.readouterr().out
+    assert "/usr/bin/install" not in capsys.readouterr().out
 
 
 def test_apply_shows_install_line_when_applier_differs(
@@ -140,7 +147,7 @@ def test_apply_shows_install_line_when_applier_differs(
     old = h.tmp / "installed"
     old.write_text("#!/bin/sh\n# old\n")
     h.run("apply", "--build-dir", str(h.build), "--no-open", installed=old)
-    assert "sudo install -o root -g wheel -m 755" in capsys.readouterr().out
+    assert "/usr/bin/sudo /usr/bin/install -o root -g wheel -m 755" in capsys.readouterr().out
 
 
 def test_install_step_creates_the_folder_first(
@@ -148,9 +155,9 @@ def test_install_step_creates_the_folder_first(
 ) -> None:
     h.run("apply", "--build-dir", str(h.build), "--no-open")
     out = capsys.readouterr().out
-    mkdir = f"sudo install -d -o root -g wheel -m 755 {INSTALLED_APPLIER.parent}"
+    mkdir = f"/usr/bin/sudo /usr/bin/install -d -o root -g wheel -m 755 {INSTALLED_APPLIER.parent}"
     assert mkdir in out
-    assert out.index(mkdir) < out.index("sudo install -o root")
+    assert out.index(mkdir) < out.index("/usr/bin/install -o root")
 
 
 def test_apply_refuses_sudo_lines_when_install_dir_unsafe(
@@ -161,8 +168,8 @@ def test_apply_refuses_sudo_lines_when_install_dir_unsafe(
     current.write_bytes(APPLIER.read_bytes())
     assert h.run("apply", "--build-dir", str(h.build), "--no-open", installed=current) == 2
     captured = capsys.readouterr()
-    assert f"sudo {INSTALLED_APPLIER}" not in captured.out
-    assert "sudo install" not in captured.out
+    assert str(INSTALLED_APPLIER) + " apply" not in captured.out
+    assert "/usr/bin/install" not in captured.out
     assert "/usr/local" in captured.err and "root" in captured.err
     assert (h.build / BLOCK_FILE).exists()  # files are still built
 
@@ -181,6 +188,91 @@ def test_unsafe_install_dir_flags_non_root_owner(tmp_path: Path) -> None:
 
 def test_unsafe_install_dir_accepts_root_owned_chain() -> None:
     assert unsafe_install_dir(Path("/usr/bin/env")) is None
+
+
+# --- spec 0018: install path, installed applier, printed paths ---
+
+
+def _installed_copy(h: Harness) -> Path:
+    path = h.tmp / "installed"
+    path.write_bytes(APPLIER.read_bytes())
+    return path
+
+
+def _install_lines_for(h: Harness, installed: Path, capsys: pytest.CaptureFixture[str]) -> bool:
+    h.run("apply", "--build-dir", str(h.build), "--no-open", installed=installed)
+    return "/usr/bin/install -o root" in capsys.readouterr().out
+
+
+def test_symlinked_applier_is_reinstalled(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+    link = h.tmp / "link"
+    link.symlink_to(_installed_copy(h))
+    assert _install_lines_for(h, link, capsys)
+
+
+def test_hard_linked_applier_is_reinstalled(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+    real = _installed_copy(h)
+    os.link(real, h.tmp / "other-name")
+    assert _install_lines_for(h, real, capsys)
+
+
+def test_applier_not_owned_by_root_is_reinstalled(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.root_uid = os.getuid() + 1
+    assert _install_lines_for(h, _installed_copy(h), capsys)
+
+
+def test_writable_applier_is_reinstalled(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+    real = _installed_copy(h)
+    real.chmod(0o775)
+    assert _install_lines_for(h, real, capsys)
+
+
+def test_applier_with_allow_acl_is_reinstalled(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = _installed_copy(h)
+    h.acl.add(real)
+    assert _install_lines_for(h, real, capsys)
+
+
+def test_unsafe_install_dir_flags_symlinked_folder(tmp_path: Path) -> None:
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    uid = tmp_path.stat().st_uid
+    found = unsafe_install_dir(tmp_path / "link" / "tool", root_uid=uid, acl_allows=lambda _: False)
+    assert found == tmp_path / "link"
+
+
+def test_unsafe_install_dir_flags_allow_acl(tmp_path: Path) -> None:
+    folder = tmp_path / "sbin"
+    folder.mkdir()
+    uid = tmp_path.stat().st_uid
+    found = unsafe_install_dir(folder / "tool", root_uid=uid, acl_allows=lambda p: p == folder)
+    assert found == folder
+
+
+def test_ls_acl_parser() -> None:
+    head = "drwxr-xr-x+ 3 root  wheel  96 Dec  5 15:38 /usr/local/sbin\n"
+    assert not ls_acl_allows("drwxr-xr-x  3 root  wheel  96 Dec  5 15:38 /usr/local/sbin\n")
+    assert not ls_acl_allows(head + " 0: group:everyone deny delete\n")
+    assert ls_acl_allows(head + " 0: user:someone allow add_file,delete_child\n")
+
+
+def test_apply_refuses_non_printable_build_path(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build = h.tmp / "build\x1b[2K"
+    assert h.run("apply", "--build-dir", str(build), "--no-open") == 2
+    captured = capsys.readouterr()
+    assert "sudo" not in captured.out
+    assert "non-printable" in captured.err
+
+
+def test_apply_creates_private_build_dir(h: Harness) -> None:
+    h.run("apply", "--build-dir", str(h.build), "--no-open")
+    assert h.build.stat().st_mode & 0o077 == 0
 
 
 def test_default_build_dir_honors_xdg_state_home(
@@ -239,7 +331,7 @@ def test_rollback_prints_steps_and_writes_nothing(
     before = sorted(h.tmp.rglob("*"))
     assert h.run("rollback") == 0
     out = capsys.readouterr().out
-    assert f"sudo {INSTALLED_APPLIER} remove" in out
+    assert f"/usr/bin/sudo {INSTALLED_APPLIER} remove" in out
     assert "web-blocker: browser policies" in out
     assert sorted(h.tmp.rglob("*")) == before
     assert h.opened == []

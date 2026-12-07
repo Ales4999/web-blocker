@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shlex
+import stat
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -24,6 +26,9 @@ from web_blocker.plan import BlockPlan, compile_plan
 from web_blocker.probe import MacProbe, Probe
 
 INSTALLED_APPLIER = Path("/usr/local/sbin/web-blocker-apply")
+# Absolute paths in printed lines, so a shell alias or PATH entry cannot stand in (spec 0018).
+SUDO = "/usr/bin/sudo"
+INSTALL = "/usr/bin/install"
 KNOWN_ARTIFACTS = (BLOCK_FILE, PROFILE_FILE)
 LAYERS: tuple[Layer, ...] = (HostsLayer(), BrowsersLayer())
 DEVICE_MANAGEMENT = "System Settings > General > Device Management"
@@ -35,18 +40,43 @@ def _open(path: Path) -> None:
     subprocess.run(["/usr/bin/open", str(path)], check=False)  # noqa: S603 - fixed binary
 
 
-def unsafe_install_dir(target: Path, root_uid: int = 0) -> Path | None:
-    """First existing folder above target not owned by root or writable by group/others.
+def ls_acl_allows(listing: str) -> bool:
+    """True if `ls -lde` output lists an ACL entry that grants something (spec 0018)."""
+    return any(" allow " in f" {line} " for line in listing.splitlines()[1:])
 
-    Whoever can write such a folder can swap the applier before the next sudo (spec 0012).
-    Missing folders are skipped: `install -d` creates them root-owned.
+
+def acl_allows(path: Path) -> bool:
+    """Whether path carries an "allow" ACL entry; fails closed when it cannot tell."""
+    if sys.platform != "darwin":
+        return False  # macOS ACLs only; Linux CI has none to check
+    try:
+        out = subprocess.run(  # noqa: S603 - fixed binary, path after --
+            ["/bin/ls", "-lde", "--", str(path)], capture_output=True, text=True, check=True
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return True
+    return ls_acl_allows(out)
+
+
+def _unsafe_entry(st: os.stat_result, root_uid: int) -> bool:
+    return st.st_uid != root_uid or bool(st.st_mode & 0o022)
+
+
+def unsafe_install_dir(
+    target: Path, root_uid: int = 0, acl_allows: Callable[[Path], bool] = acl_allows
+) -> Path | None:
+    """First existing folder above target that a non-root program could change.
+
+    That is a symlink, a folder not owned by root, one writable by group/others, or one
+    with an "allow" ACL: whoever can change it can swap the applier before the next sudo
+    (specs 0012, 0018). Missing folders are skipped: `install -d` creates them root-owned.
     """
     for folder in target.parents:
         try:
-            st = folder.stat()
+            st = folder.lstat()
         except FileNotFoundError:
             continue
-        if st.st_uid != root_uid or st.st_mode & 0o022:
+        if stat.S_ISLNK(st.st_mode) or _unsafe_entry(st, root_uid) or acl_allows(folder):
             return folder
     return None
 
@@ -60,6 +90,8 @@ class Env:
     installed_applier: Path = INSTALLED_APPLIER
     fetcher: imports.Fetcher = imports.fetch_https
     unsafe_dir: Callable[[Path], Path | None] = unsafe_install_dir
+    root_uid: int = 0
+    acl_allows: Callable[[Path], bool] = acl_allows
 
 
 def default_build_dir() -> Path:
@@ -123,7 +155,7 @@ def _load(path: Path, with_imports: bool = True) -> BlockPlan | None:
 
 
 def _write(build: Path, artifacts: list[Artifact]) -> None:
-    build.mkdir(parents=True, exist_ok=True)
+    build.mkdir(parents=True, exist_ok=True, mode=0o700)
     generated = {a.relpath for a in artifacts}
     for name in KNOWN_ARTIFACTS:
         if name not in generated:
@@ -134,8 +166,17 @@ def _write(build: Path, artifacts: list[Artifact]) -> None:
         tmp.replace(build / artifact.relpath)
 
 
-def _applier_current(installed: Path) -> bool:
+def _applier_current(installed: Path, env: Env) -> bool:
+    """Installed as `install` leaves it: one root-owned regular file, same bytes (spec 0018)."""
     try:
+        st = installed.lstat()
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or _unsafe_entry(st, env.root_uid)
+            or st.st_nlink != 1
+            or env.acl_allows(installed)
+        ):
+            return False
         return installed.read_bytes() == APPLIER.read_bytes()
     except OSError:
         return False
@@ -147,6 +188,12 @@ def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
         print(
             f"hosts block has {lines} lines; the applier accepts at most {MAX_LINES}. "
             "Drop an [import] category.",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    if not str(build).isprintable():
+        print(
+            "web-blocker: the build path has non-printable characters; pick another",
             file=sys.stderr,
         )
         return EXIT_USAGE
@@ -163,14 +210,19 @@ def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
             if unsafe is not None:
                 refused = unsafe
                 continue
-            if not _applier_current(env.installed_applier):
+            if not _applier_current(env.installed_applier, env):
                 folder = shlex.quote(str(INSTALLED_APPLIER.parent))
                 steps.append(
                     "Install or update the root applier (once per release):\n"
-                    f"  sudo install -d -o root -g wheel -m 755 {folder}\n"
-                    f"  sudo install -o root -g wheel -m 755 {shlex.quote(str(APPLIER))} {applier}"
+                    f"  {SUDO} {INSTALL} -d -o root -g wheel -m 755 {folder}\n"
+                    f"  {SUDO} {INSTALL} -o root -g wheel -m 755"
+                    f" {shlex.quote(str(APPLIER))} {applier}"
                 )
-            steps.append(f"Apply the hosts block:\n  sudo {applier} apply {shlex.quote(str(path))}")
+            digest = hashlib.sha256(artifact.content).hexdigest()
+            steps.append(
+                "Apply the hosts block:\n"
+                f"  {SUDO} {applier} apply {shlex.quote(str(path))} {digest}"
+            )
         else:
             if not no_open:
                 env.opener(path)
@@ -206,7 +258,7 @@ def cmd_verify(plan: BlockPlan, env: Env) -> int:
 
 def cmd_rollback(plan: BlockPlan) -> int:
     print("To remove the block (you run these):")
-    print(f"1. Remove the hosts block:\n  sudo {shlex.quote(str(INSTALLED_APPLIER))} remove")
+    print(f"1. Remove the hosts block:\n  {SUDO} {shlex.quote(str(INSTALLED_APPLIER))} remove")
     print(f'2. Remove the profile "{plan.display_name}: browser policies" in {DEVICE_MANAGEMENT}')
     return EXIT_OK
 

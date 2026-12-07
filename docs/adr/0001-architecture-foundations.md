@@ -92,7 +92,7 @@ The decision is **generic applier plus validated data** rather than a generated 
 - **Install** (human, once, printed by the CLI):
   `sudo install -o root -g wheel -m 755 <pkg>/libexec/web-blocker-apply /usr/local/sbin/web-blocker-apply`
 - **Commands:**
-  - `web-blocker-apply apply <hosts-block-file>`
+  - `web-blocker-apply apply <hosts-block-file> <sha256>` (the hash `web-blocker apply` printed; amended by spec 0018)
   - `web-blocker-apply remove`
   - `web-blocker-apply status` (status needs no root)
 - **Guards:**

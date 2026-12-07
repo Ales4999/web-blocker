@@ -85,7 +85,7 @@ Edit the config, run `web-blocker apply` again, approve the updated profile, and
 
 ## Rollback
 `web-blocker rollback` prints the two steps and changes nothing:
-1. `sudo /usr/local/sbin/web-blocker-apply remove` removes the hosts block (and leaves the file unlocked).
+1. `/usr/bin/sudo /usr/local/sbin/web-blocker-apply remove` removes the hosts block (and leaves the file unlocked).
 2. Remove the "web-blocker: browser policies" profile in System Settings > General > Device Management.
 
 Then restart your browsers. To uninstall the tool too: `uv tool uninstall web-blocker` and `sudo rm /usr/local/sbin/web-blocker-apply`.

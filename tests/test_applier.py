@@ -4,6 +4,7 @@ Root-only side effects (owner checks, chflags, DNS flush) are skipped in test mo
 verified by hand in step 5 (spec 0002).
 """
 
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -17,7 +18,18 @@ pytestmark = pytest.mark.skipif(os.geteuid() == 0, reason="test mode is ignored 
 BASE = "127.0.0.1 localhost\n::1 localhost\n"
 
 
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else "0" * 64
+
+
 def run(hosts: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """`apply <file>` gets the file's own hash appended, as `web-blocker apply` prints it."""
+    if len(args) == 2 and args[0] == "apply":
+        args = (*args, sha256(Path(args[1])))
+    return run_raw(hosts, *args)
+
+
+def run_raw(hosts: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = {"PATH": "/usr/bin:/bin", "WEB_BLOCKER_TEST_HOSTS": str(hosts)}
     return subprocess.run(
         ["/bin/bash", str(APPLIER), *args], capture_output=True, text=True, env=env, check=False
@@ -183,4 +195,35 @@ def test_remove_replaces_hosts_in_one_rename(hosts: Path, tmp_path: Path) -> Non
     assert run(hosts, "remove").returncode == 0
     assert hosts.stat().st_ino != before
     assert hosts.stat().st_mode & 0o777 == 0o644
+    assert hosts.read_text() == BASE
+
+
+# --- spec 0018: the hash apply printed binds the input ---
+
+
+@pytest.mark.parametrize("digest", [None, "abc", "A" * 64, "0" * 63, "g" * 64])
+def test_apply_requires_a_well_formed_hash(hosts: Path, tmp_path: Path, digest: str | None) -> None:
+    block = str(block_file(tmp_path, GOOD))
+    args = ("apply", block) if digest is None else ("apply", block, digest)
+    result = run_raw(hosts, *args)
+    assert result.returncode == 2
+    assert hosts.read_text() == BASE
+
+
+def test_apply_refuses_input_that_changed_after_hashing(hosts: Path, tmp_path: Path) -> None:
+    block = block_file(tmp_path, GOOD)
+    printed = sha256(block)
+    block.write_text("0.0.0.0 a.com\n")  # still valid, but weaker than what apply built
+    result = run_raw(hosts, "apply", str(block), printed)
+    assert result.returncode == 3
+    assert "checksum" in result.stderr
+    assert hosts.read_text() == BASE
+
+
+def test_apply_refuses_oversized_input(hosts: Path, tmp_path: Path) -> None:
+    block = tmp_path / "huge.txt"
+    with block.open("wb") as f:
+        f.truncate(64 * 1024 * 1024 + 1)
+    result = run(hosts, "apply", str(block))
+    assert result.returncode == 3
     assert hosts.read_text() == BASE

@@ -65,7 +65,7 @@ flowchart TD
 - **Example:** a config with `presets = ["youtube"]`, `domains = ["example.com"]` builds a `hosts-block.txt` of 22 lines (11 names × 2). `music.youtube.com` isn't among them, so it stays open without any allow rule.
 
 ```
-your config.toml ──web-blocker apply──▶ build/hosts-block.txt ──sudo web-blocker-apply apply──▶ /etc/hosts (locked: schg)
+your config.toml ──web-blocker apply──▶ build/hosts-block.txt ──sudo web-blocker-apply apply <file> <hash>──▶ /etc/hosts (locked: schg)
                                     │                                                         /etc/hosts.before-web-blocker (first-run backup)
                                     └──▶ build/web-blocker-browsers.mobileconfig ──open + approve──▶ profiles service
                                                                                    └──writes──▶ /Library/Managed Preferences/<bundle-id>.plist
@@ -85,7 +85,7 @@ your config.toml ──web-blocker apply──▶ build/hosts-block.txt ──su
 ## The root script: how it edits `/etc/hosts` safely
 ### What must it achieve?
 - **Concept:** put the built lines into `/etc/hosts` between the markers. Re-running must replace the old block, not add a second one. A failure must not leave a half-written file, and the file must stay locked between runs.
-- **Example:** `web-blocker-apply apply hosts-block.txt` deletes the old `# >>> web-blocker … # <<< web-blocker` section, appends the new one and prints `block: applied (22 entries)`.
+- **Example:** `web-blocker-apply apply hosts-block.txt <sha256>` checks the file against the hash `web-blocker apply` printed, then deletes the old `# >>> web-blocker … # <<< web-blocker` section, appends the new one and prints `block: applied (22 entries)`.
 
 ### Why root, and why a separate copy?
 - **Concept:** editing `/etc/hosts` needs root. If root ran a file *you* can edit, any program running as you could change it and get its code run as root at your next `sudo`: privilege escalation. So:
@@ -233,17 +233,18 @@ Steps 1–4 run in a scratch folder and need no password. Steps 5–6 only read 
    domains = ["music.youtube.com"]
    ```
 
-2. **Run the root script on a fake hosts file.** The script has a test mode: run as yourself with `WEB_BLOCKER_TEST_HOSTS` set, it edits that file instead of `/etc/hosts`. From the scratch folder, with `APPLIER` set to the script's path: the one after `sudo install -o root -g wheel -m 755` in step 1's output, or `/usr/local/sbin/web-blocker-apply` if you've already installed it (`apply` prints the install line only when the copy is missing or outdated):
+2. **Run the root script on a fake hosts file.** The script has a test mode: run as yourself with `WEB_BLOCKER_TEST_HOSTS` set, it edits that file instead of `/etc/hosts`. From the scratch folder, with `APPLIER` set to the script's path: the one after `/usr/bin/install -o root -g wheel -m 755` in step 1's output, or `/usr/local/sbin/web-blocker-apply` if you've already installed it (`apply` prints the install line only when the copy is missing or outdated):
 
    ```sh
    printf '127.0.0.1 localhost\n' > hosts
-   WEB_BLOCKER_TEST_HOSTS="$PWD/hosts" bash "$APPLIER" apply build/hosts-block.txt
-   WEB_BLOCKER_TEST_HOSTS="$PWD/hosts" bash "$APPLIER" apply build/hosts-block.txt
+   HASH=$(shasum -a 256 build/hosts-block.txt | cut -d' ' -f1)
+   WEB_BLOCKER_TEST_HOSTS="$PWD/hosts" bash "$APPLIER" apply build/hosts-block.txt "$HASH"
+   WEB_BLOCKER_TEST_HOSTS="$PWD/hosts" bash "$APPLIER" apply build/hosts-block.txt "$HASH"
    ```
 
    Predict: after the second run, how many `# >>> web-blocker` lines are in `hosts`? Which new file appeared next to it, and what's in it?
 3. **Break it on purpose.** Append a lone `# >>> web-blocker` line to the fake `hosts` and run `status` the same way. Predict the message and the exit code (`echo $?`).
-4. **Feed it bad data.** Add the line `0.0.0.0 example.com; echo hi` to a copy of `hosts-block.txt` and `apply` it the same way. Predict what happens to the fake `hosts`.
+4. **Feed it bad data.** Add the line `0.0.0.0 example.com; echo hi` to a copy of `hosts-block.txt` and `apply` it the same way, with the copy's own hash (the old one would fail the checksum first). Predict what happens to the fake `hosts`.
 5. **Two resolvers.** With the block installed: `dig +short www.youtube.com` vs `dscacheutil -q host -a name www.youtube.com`. Predict both.
 6. **Path vs name.** With `urls = ["amazon.com/gp/video"]` in your real config and a policy browser listed, open `amazon.com` and then `amazon.com/gp/video/storefront`. Which layer stops the second one, and why couldn't hosts do it?
 7. Draw the flow diagram from memory, numbering the four questions.
