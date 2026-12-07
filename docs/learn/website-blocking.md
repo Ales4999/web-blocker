@@ -1,6 +1,6 @@
 # Website blocking on macOS: hosts, DNS over HTTPS and browser policy
 
-After this page you should be able to say, for each file web-blocker builds, at which point of a page load it acts, what it depends on, and how to write a minimal version yourself. Terms are defined in the [glossary](README.md#glossary).
+After this page you should be able to say, for each file web-blocker builds, at which point of a page load it acts, what it depends on, and how to write a minimal version yourself. New to hosts files, browser policy or TOML? Start with [Background](concepts.md). Other terms are defined in the [glossary](README.md#glossary).
 
 ## TL;DR
 A page load answers four questions in order, and web-blocker can block at the first three:

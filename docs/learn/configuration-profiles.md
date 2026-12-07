@@ -1,6 +1,15 @@
 # Configuration profiles: how a generated file becomes a browser rule
 
-Part of the learn track; read [Website blocking on macOS](website-blocking.md) first. Terms are defined in the [glossary](README.md#glossary).
+Part of the learn track; read [Website blocking on macOS](website-blocking.md) first. New to hosts files, browser policy or TOML? See [Background](concepts.md). Other terms are defined in the [glossary](README.md#glossary).
+
+## What is a configuration profile?
+- **What it is:** a file (`.mobileconfig`) that hands a Mac, iPhone or iPad a bundle of settings to enforce: settings a user would normally change by hand, fixed by whoever made the profile. Each profile holds one or more *payloads*, each configuring one thing. Once approved, macOS applies it and lists it in System Settings, where you can inspect or remove it.
+- **Why it exists:** organisations need hundreds of Apple devices set up the same way without touching each one. Apple introduced profiles for the iPhone and brought them to the Mac with Mac OS X Lion (2011).
+- **Who manages them, and how:** usually an IT department, through an MDM server (Jamf, Kandji, Intune and others) that installs, updates and removes profiles over the network. An update is a new version with the same identifier, which replaces the old one. Individuals install profiles by hand too, for example one from a university for its Wi-Fi or one from a VPN provider.
+- **What they can configure:** Wi-Fi and VPN, email and calendar accounts, certificates, passcode and disk-encryption rules, software-update timing, restrictions (camera, App Store), DNS and content filters, and any app's own preferences, which is the payload web-blocker uses. Some payloads are accepted only from MDM, such as granting apps privacy permissions.
+- **Defaults:** a personal Mac has none; every installed profile was added by someone. A profile can install a certificate or route traffic through a proxy, so macOS never installs one silently: a person approves it with an admin password. Install profiles only from a source you trust, and read the payload list before you approve.
+- **Why web-blocker uses one:** it's the way on macOS to give a browser enterprise policy that survives browser updates and needs an admin password to remove. [Why a profile](#why-a-profile-and-not-the-other-options) compares it with the alternatives, and [Background](concepts.md#browser-enterprise-policy) explains browser policy itself.
+- **Example:** a company Mac lists several profiles in Device Management (Wi-Fi, security, its MDM enrolment). After `web-blocker apply` and approval, a personal Mac lists one: `web-blocker: browser policies`, with one payload per browser. `sudo profiles list` shows the same from Terminal.
 
 ## TL;DR
 To make a browser block sites and use filtered DNS, the profile `web-blocker apply` builds answers seven questions in order:
@@ -25,6 +34,7 @@ To make a browser block sites and use filtered DNS, the profile `web-blocker app
 |---|---|---|
 | A `policies.json` file inside the app bundle | A browser update or reinstall wipes it, and it modifies a signed app | Lives outside the app, survives updates |
 | `defaults write <bundle-id> …` (user preferences) | Any process running as you can change it back, no password needed | `Forced` managed preferences win over user ones; removing them needs an admin password |
+| A browser extension that blocks sites | You can disable or remove it from the browser's own settings, no password needed | Enforced from outside the browser; removal needs an admin password |
 | A system-wide DNS setting | A VPN replaces the DNS server while it's connected | DoH inside the browser ignores the system and VPN DNS |
 
 ## How: the seven steps

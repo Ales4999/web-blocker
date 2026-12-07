@@ -35,7 +35,7 @@ The last line prints a version number. If it says `command not found: web-blocke
    open -e ~/.config/web-blocker/config.toml
    ```
 
-2. Paste this, keep the browsers you use, and save:
+2. Paste this, keep the browsers you use, and save. Every key, its values and defaults are in the [config reference](docs/config.md).
 
    ```toml
    schema = 1
@@ -70,24 +70,6 @@ The last line prints a version number. If it says `command not found: web-blocke
    ```
 
    A `FAIL` on a `hosts` line means step 4 wasn't run (or ran on an older build: run `apply` again and its new `sudo` line). A `FAIL` on `policy landed` means the profile isn't approved yet (step 5) or is from an older build. `verify` exits 1 if any check fails.
-
-### Config reference
-| Key | Values | Default |
-|---|---|---|
-| `[block] presets` | `adult`, `piracy`, `social`, `streaming`, `youtube` | none |
-| `[block] domains` | domains, no scheme (browsers also block every subdomain) | none |
-| `[block] hosts_extra` | exact extra names for the hosts file, e.g. `m.example.com` | none |
-| `[block] urls` | `host/path` prefixes, browsers only, e.g. `amazon.com/gp/video` | none |
-| `[allow] domains` | domains kept open, with their subdomains, even if a preset blocks them (hosts and browsers) | none |
-| `[layers] hosts` | `true` / `false` | `true` |
-| `[layers] firefox` | `firefox`, `zen`, `librewolf` | none |
-| `[layers] chromium` | `chrome`, `brave`, `edge`, `arc` | none |
-| `[dns] provider` | `cloudflare-family`, `none`, or an `https://` DoH URL (browsers only, locked) | `none` |
-| `[import] stevenblack` | `porn`, `gambling`, `social`, `fakenews` (large community lists, hosts only) | none |
-| `[profile] display_name` | name shown in Device Management | `web-blocker` |
-| `[profile] identifier` | reverse-DNS root for the profile's identifiers; changing it installs a separate profile instead of replacing yours | `local.web-blocker` |
-
-With `[import]` set, run `web-blocker import update` once before `apply`. It downloads lists pinned to one StevenBlack release and checks their hashes; it's the only command that uses the network. Config errors are all printed at once, one per line, and `apply` exits 2.
 
 ## What each layer stops
 | Layer | Stops | Doesn't stop | Undo needs |
