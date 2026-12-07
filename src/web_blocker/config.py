@@ -1,7 +1,9 @@
 """Load and validate config.toml (ADR-0001 D1).
 
 Structure, types and known keys are checked here; hostnames are normalized and checked when the
-plan is compiled (plan.py). Every error carries its key path, and all errors are reported at once.
+plan is compiled (plan.py). Every error carries its key path. Errors of one stage are reported
+together: a TOML syntax error alone, then structure and key errors, then hostname errors on a
+later run.
 """
 
 from __future__ import annotations

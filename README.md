@@ -7,10 +7,10 @@ Layered website blocking for macOS, built from one TOML config. You list what to
 - a block for `/etc/hosts` (every app, Safari included), written by a small root script that checks its input and locks the file
 - one configuration profile with browser policies for Firefox-family (Firefox, Zen, LibreWolf) and Chromium-family (Chrome, Brave, Edge, Arc) browsers, optionally locking their DNS to a filtering provider
 
-The tool never asks for your password. It prints the one `sudo` command and opens the profile; you approve both. Undoing the block needs an admin password, which is the point: it's friction that outlasts an urge. New to these terms? The hosts file is a text file macOS checks before looking a name up on the internet; a configuration profile is a settings file you approve in System Settings. The [glossary](docs/learn/README.md#glossary) explains the rest. See [What each layer stops](#what-each-layer-stops) and [docs/hardening.md](docs/hardening.md) for what it doesn't stop.
+The tool never asks for your password. It prints the `sudo` lines (three the first time, one after that) and opens the profile; you run and approve them. Undoing the block needs an admin password, which is the point: it's friction that outlasts an urge. New to these terms? The hosts file is a text file macOS checks before looking a name up on the internet; a configuration profile is a settings file you approve in System Settings. The [glossary](docs/learn/README.md#glossary) explains the rest. See [What each layer stops](#what-each-layer-stops) and [docs/hardening.md](docs/hardening.md) for what it doesn't stop.
 
 ## Requirements
-- macOS 11 or later, and an admin password (for the profile and the one `sudo` command)
+- macOS, and an admin password (for the profile and the `sudo` lines). Tested on macOS 26 with Zen and Chrome; macOS 11 or later and the other listed browsers are expected to work but untested.
 - [uv](https://docs.astral.sh/uv/) (it fetches Python 3.11+ if you don't have it). To install it, run `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`), then open a new Terminal window.
 - git, to clone this repository. If you don't have it, macOS offers to install it the first time you run `git`.
 
@@ -55,9 +55,9 @@ The last line prints a version number. If it says `command not found: web-blocke
 
 3. Build the block: `web-blocker apply`. It writes the files to `~/.local/state/web-blocker/build/`, opens the profile, and prints numbered steps: the `sudo` lines first, then the profile. Steps 4 and 5 below are the same steps, in the same order.
 4. Run the `sudo` lines that `apply` printed, one at a time, in order, copied exactly. When asked, type your admin password; Terminal shows nothing while you type. The first time, the install step creates `/usr/local/sbin` if needed and installs the root script at `/usr/local/sbin/web-blocker-apply`; the last line writes the hosts block. If `apply` refuses to print these lines because a folder above `/usr/local/sbin` isn't root-owned (common on Intel Macs with Homebrew), see [hardening](docs/hardening.md#6-the-install-folder).
-5. Approve the profile: System Settings > General > Device Management (macOS 11–12: System Preferences > Profiles), select the web-blocker profile, Install, enter your password. If no profile is waiting there, run `open ~/.local/state/web-blocker/build/web-blocker-browsers.mobileconfig` and look again.
+5. Approve the profile: System Settings > General > Device Management (macOS 13–14: System Settings > Privacy & Security > Profiles; macOS 11–12: System Preferences > Profiles), select the profile named `web-blocker: browser policies`, Install, enter your password. If no profile is waiting there, run `open ~/.local/state/web-blocker/build/web-blocker-browsers.mobileconfig` and look again.
 6. Quit and reopen your browsers (they read policies at start-up).
-7. Check: `web-blocker verify`. Every check line should start with `ok`, then a `N/N checks passed` total:
+7. Check: `web-blocker verify`. Every check line should start with `ok`, then a `N/N checks passed` total. The count depends on your config; the one above gives 8:
 
    ```text
    ok   hosts block present
@@ -66,10 +66,10 @@ The last line prints a version number. If it says `command not found: web-blocke
    …
    ok   policy landed: firefox
 
-   7/7 checks passed
+   8/8 checks passed
    ```
 
-   A `FAIL` on a `hosts` line means step 4 wasn't run (or ran on an older build: run `apply` again and its new `sudo` line). A `FAIL` on `policy landed` means the profile isn't approved yet (step 5) or is from an older build. `verify` exits 1 if any check fails.
+   A `FAIL` on a `hosts block` line means step 4 wasn't run (or ran on an older build: run `apply` again and its new `sudo` line). A `FAIL` on `hosts locked` means the lock was cleared: run the `sudo` line again. A `FAIL` on a `resolves to 0.0.0.0` line with the hosts lines `ok` usually means a stale DNS cache or a VPN; wait a minute or turn the VPN off, then check again. A `FAIL` on `policy landed` means the profile isn't approved yet (step 5) or is from an older build. `verify` exits 1 if any check fails.
 
 ## What each layer stops
 | Layer | Stops | Doesn't stop | Undo needs |
@@ -81,14 +81,14 @@ The last line prints a version number. If it says `command not found: web-blocke
 Safari is covered by the hosts file only; add Screen Time's content filter for categories ([hardening](docs/hardening.md)). Nothing here covers other devices, VPNs or proxies that bypass the system resolver, or an admin who removes the block.
 
 ## Changing the block
-Edit the config, run `web-blocker apply` again, approve the updated profile, and run the printed `sudo` line. Then `web-blocker verify`. Use `web-blocker apply --no-open` to regenerate the files without opening the profile.
+Edit the config, run `web-blocker apply` again, and follow its steps in order: the printed `sudo` line (three lines after an update of web-blocker itself), then approve the updated profile and restart your browsers. Then `web-blocker verify`. Use `web-blocker apply --no-open` to regenerate the files without opening the profile.
 
 ## Rollback
 `web-blocker rollback` prints the two steps and changes nothing:
 1. `/usr/bin/sudo /usr/local/sbin/web-blocker-apply remove` removes the hosts block (and leaves the file unlocked).
-2. Remove the "web-blocker: browser policies" profile in System Settings > General > Device Management.
+2. Remove the "web-blocker: browser policies" profile in System Settings > General > Device Management (macOS 13–14: System Settings > Privacy & Security > Profiles; macOS 11–12: System Preferences > Profiles).
 
-Then restart your browsers. To uninstall the tool too: `uv tool uninstall web-blocker` and `sudo rm /usr/local/sbin/web-blocker-apply`.
+Then restart your browsers. To uninstall the tool too: `uv tool uninstall web-blocker` and `/usr/bin/sudo rm /usr/local/sbin/web-blocker-apply`. These stay until you delete them: your config (`~/.config/web-blocker/`), the build folder (`~/.local/state/web-blocker/`), the import cache (`~/.cache/web-blocker/`) and `/etc/hosts.before-web-blocker`, the copy of your hosts file from before the first block (root-owned).
 
 ## With a coding agent
 [docs/agents.md](docs/agents.md) shows how to hand this to Claude Code or another agent. The agent writes the config and runs the CLI; it never runs `sudo` or installs profiles.
@@ -100,7 +100,9 @@ An admin can undo every layer. [docs/hardening.md](docs/hardening.md) covers the
 [docs/learn/README.md](docs/learn/README.md) explains why each layer works, with labs you can run without installing anything: what happens between typing a URL and seeing a page, how the root script edits `/etc/hosts` safely, and how a configuration profile becomes a browser rule.
 
 ## Exit codes
-`0` ok · `1` `verify` found a failing check · `2` usage, config or import error.
+`web-blocker`: `0` ok · `1` `verify` found a failing check · `2` usage, config or import error, or `apply` refused to print the `sudo` lines (unsafe install folder, hosts block too large).
+
+The root script `web-blocker-apply`: `0` ok · `2` usage, missing input or malformed checksum · `3` input refused, nothing changed (checksum mismatch, too large, invalid line) · `4` `/etc/hosts` in an unsafe state, or written but not locked (the message says which).
 
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Design decisions are in [docs/adr/0001-architecture-foundations.md](docs/adr/0001-architecture-foundations.md). Security reports: [SECURITY.md](SECURITY.md).

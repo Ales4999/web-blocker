@@ -64,13 +64,13 @@ stevenblack = ["gambling"]
 Leave out tables the user doesn't need. Domains have no scheme and no path; URL rules are `host/path` without a scheme.
 
 ### 4. Fetch imported lists (only if `[import]` is set)
-Run `web-blocker import update`. It downloads the pinned StevenBlack files and checks their hashes. It's the only command that uses the network. A hash mismatch writes nothing and exits 2: report it, don't retry with other sources.
+Run `web-blocker import update`. It downloads the pinned StevenBlack files and checks their hashes. It's the only command that downloads anything. A hash mismatch writes nothing and exits 2: report it, don't retry with other sources.
 
 ### 5. Build the block
 Run `web-blocker apply`. It writes the generated files to its build folder, opens the profile so System Settings shows it, and prints the human steps. Relay those steps to the user exactly as printed:
 1. If shown, the two `/usr/bin/sudo /usr/bin/install …` lines that create `/usr/local/sbin` and install the root applier.
 2. `/usr/bin/sudo /usr/local/sbin/web-blocker-apply apply <file> <sha256>` to write the hosts block. The hash binds the line to the file `apply` just built: if the applier reports a checksum mismatch, run `web-blocker apply` again and relay the new line; never edit the hash.
-3. Approve the profile in System Settings > General > Device Management.
+3. Approve the profile in System Settings > General > Device Management (macOS 13–14: System Settings > Privacy & Security > Profiles; macOS 11–12: System Preferences > Profiles).
 
 Then wait until the user says they're done, and ask them to quit and reopen the listed browsers before you run `verify`. Use `web-blocker apply --no-open` when they only want to regenerate files. If `apply` exits 2 saying a folder is not owned by root, relay that message and point to docs/hardening.md; don't suggest changing folder owners yourself.
 
