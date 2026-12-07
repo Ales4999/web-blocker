@@ -54,7 +54,7 @@ The last line prints a version number. If it says `command not found: web-blocke
    ```
 
 3. Build the block: `web-blocker apply`. It writes the files to `~/.local/state/web-blocker/build/`, opens the profile, and prints numbered steps: the `sudo` lines first, then the profile. Steps 4 and 5 below are the same steps, in the same order.
-4. Run the `sudo` lines that `apply` printed, one at a time, in order, copied exactly. When asked, type your admin password; Terminal shows nothing while you type. The first time, the install step creates `/usr/local/sbin` if needed and installs the root script at `/usr/local/sbin/web-blocker-apply`; the last line writes the hosts block. If `apply` refuses to print these lines because a folder above `/usr/local/sbin` isn't root-owned (common on Intel Macs with Homebrew), see [hardening](docs/hardening.md#6-the-install-folder).
+4. Run the `sudo` lines that `apply` printed, one at a time, in order, copied exactly. When asked, type your admin password; Terminal shows nothing while you type. The first time, the install step creates `/usr/local/sbin` if needed and installs the root script at `/usr/local/sbin/web-blocker-apply`; the last line writes the hosts block. If `apply` refuses to print these lines because `/usr/local/sbin` or a folder above it isn't root-owned, is writable by others, or is a symlink (common on Intel Macs with Homebrew), see [hardening](docs/hardening.md#6-the-install-folder).
 5. Approve the profile: System Settings > General > Device Management (macOS 13–14: System Settings > Privacy & Security > Profiles; macOS 11–12: System Preferences > Profiles), select the profile named `web-blocker: browser policies`, Install, enter your password. If no profile is waiting there, run `open ~/.local/state/web-blocker/build/web-blocker-browsers.mobileconfig` and look again.
 6. Quit and reopen your browsers (they read policies at start-up).
 7. Check: `web-blocker verify`. Every check line should start with `ok`, then a `N/N checks passed` total. The count depends on your config; the one above gives 8:
@@ -75,17 +75,17 @@ The last line prints a version number. If it says `command not found: web-blocke
 | Layer | Stops | Doesn't stop | Undo needs |
 |---|---|---|---|
 | Hosts file | the listed names (each domain, its `www.` name, preset extras) in every app, Safari included | subdomains not listed; new mirror sites; apps that use their own DNS (DNS-over-HTTPS) | admin password (`sudo`) |
-| Browser profile | each domain with all its subdomains, plus URL prefixes, in the listed browsers | browsers not in the config; Safari (no policy support) | admin password (remove the profile) |
+| Browser profile | each domain with all its subdomains, plus URL prefixes, in the listed browsers | browsers not in the config; Safari (no URL-block policy) | admin password (remove the profile) |
 | Browser DNS (`[dns] provider`) | whole categories (e.g. adult) in the listed browsers, setting locked | Safari and other apps | admin password (remove the profile) |
 
 Safari is covered by the hosts file only; add Screen Time's content filter for categories ([hardening](docs/hardening.md)). Nothing here covers other devices, VPNs or proxies that bypass the system resolver, or an admin who removes the block.
 
 ## Changing the block
-Edit the config, run `web-blocker apply` again, and follow its steps in order: the printed `sudo` line (three lines after an update of web-blocker itself), then approve the updated profile and restart your browsers. Then `web-blocker verify`. Use `web-blocker apply --no-open` to regenerate the files without opening the profile.
+Edit the config, run `web-blocker apply` again, and follow its steps in order: the printed `sudo` line (three lines if an update of web-blocker changed its root script), then approve the updated profile and restart your browsers. Then `web-blocker verify`. Use `web-blocker apply --no-open` to regenerate the files without opening the profile.
 
 ## Rollback
 `web-blocker rollback` prints the two steps and changes nothing:
-1. `/usr/bin/sudo /usr/local/sbin/web-blocker-apply remove` removes the hosts block (and leaves the file unlocked).
+1. `/usr/bin/sudo /usr/local/sbin/web-blocker-apply remove` removes the hosts block and leaves the file unlocked (with no block present it changes nothing).
 2. Remove the "web-blocker: browser policies" profile in System Settings > General > Device Management (macOS 13–14: System Settings > Privacy & Security > Profiles; macOS 11–12: System Preferences > Profiles).
 
 Then restart your browsers. To uninstall the tool too: `uv tool uninstall web-blocker` and `/usr/bin/sudo rm /usr/local/sbin/web-blocker-apply`. These stay until you delete them: your config (`~/.config/web-blocker/`), the build folder (`~/.local/state/web-blocker/`), the import cache (`~/.cache/web-blocker/`) and `/etc/hosts.before-web-blocker`, the copy of your hosts file from before the first block (root-owned).
@@ -102,7 +102,7 @@ An admin can undo every layer. [docs/hardening.md](docs/hardening.md) covers the
 ## Exit codes
 `web-blocker`: `0` ok · `1` `verify` found a failing check · `2` usage, config or import error, or `apply` refused to print the `sudo` lines (unsafe install folder, hosts block too large).
 
-The root script `web-blocker-apply`: `0` ok · `2` usage, missing input or malformed checksum · `3` input refused, nothing changed (checksum mismatch, too large, invalid line) · `4` `/etc/hosts` in an unsafe state, or written but not locked (the message says which).
+The root script `web-blocker-apply`: `0` ok · `2` usage, not run as root, missing input or malformed checksum · `3` input refused, nothing changed (checksum mismatch, too large, invalid line) · `4` `/etc/hosts` in an unsafe state, could not be replaced (left unchanged), or written but not locked (the message says which).
 
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Design decisions are in [docs/adr/0001-architecture-foundations.md](docs/adr/0001-architecture-foundations.md). Security reports: [SECURITY.md](SECURITY.md).

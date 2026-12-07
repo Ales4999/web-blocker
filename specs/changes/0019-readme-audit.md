@@ -11,8 +11,9 @@
 - #7 Uninstall lists what stays: config, build folder, import cache, `/etc/hosts.before-web-blocker`.
 - #8 "macOS 11 or later" is untested → state what was tested (macOS 26 with Zen and Chrome) and that 11+ is expected, not tested. Firefox-family and Chromium-family browsers other than those are untested too (audit's weakest premise: LibreWolf).
 - #9 Leftover copies of fixed claims: SKILL.md "only command that uses the network" → "only command that downloads anything"; config.py docstring "all errors are reported at once" → per stage.
+- #10 Cold-audit rerun (P-27): README install-folder refusal reasons, "three lines" only when the root script changed, root-script exit 2/4 cases, rollback when no block, Safari = no URL-block policy; concepts.md hosts example header, Linux policy files, uv_build fetch, imported lists IPv4 only.
 
-**Out of scope:** concepts.md fact check (rerun cold audit, step 7). Testing on macOS 11–15 or other browsers (needs hardware/accounts; README says untested instead).
+**Out of scope:** Testing on macOS 11–15 or other browsers (needs hardware/accounts; README says untested instead).
 
 **Acceptance criteria:**
 - [ ] Red-first test: `apply` and `rollback` print the macOS 13–14 profile path
