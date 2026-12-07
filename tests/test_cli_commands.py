@@ -335,3 +335,15 @@ def test_rollback_prints_steps_and_writes_nothing(
     assert "web-blocker: browser policies" in out
     assert sorted(h.tmp.rglob("*")) == before
     assert h.opened == []
+
+
+@pytest.mark.parametrize("command", ["apply", "rollback"])
+def test_profile_step_names_every_macos_path(
+    h: Harness, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    args = ("apply", "--build-dir", str(h.build), "--no-open") if command == "apply" else (command,)
+    h.run(*args)
+    out = capsys.readouterr().out
+    assert "System Settings > General > Device Management" in out  # macOS 15+
+    assert "System Settings > Privacy & Security > Profiles" in out  # macOS 13-14 (spec 0019)
+    assert "System Preferences > Profiles" in out  # macOS 11-12

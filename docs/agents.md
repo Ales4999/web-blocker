@@ -30,7 +30,7 @@ Agents without skill support can still follow the file: tell yours "read `skills
 ## What you'll be asked to do
 1. Answer one round of questions (what to block, which browsers, what to keep open).
 2. Run the `sudo` lines the agent shows you, one at a time, copied exactly.
-3. Approve the profile in System Settings > General > Device Management.
+3. Approve the profile in System Settings > General > Device Management (macOS 13–14: System Settings > Privacy & Security > Profiles; macOS 11–12: System Preferences > Profiles).
 4. Quit and reopen your browsers, then let the agent run `web-blocker verify`.
 
 To undo, ask the agent for `web-blocker rollback`; it prints the two steps.

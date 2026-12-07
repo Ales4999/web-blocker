@@ -14,8 +14,8 @@
 **Acceptance criteria:**
 - [x] Red-first tests for #1 (symlinked folder, allow-ACL folder, symlinked or hard-linked or non-root applier → install lines), #2, #3 (missing/malformed hash exit 2; mismatch exit 3 and hosts unchanged; match applies), #4 (oversize input exit 3), #5
 - [x] The CLI's printed hash equals `shasum -a 256` of the built file
-- [ ] Gate green on ubuntu and macOS CI
-- [ ] PR has a security note; human reviews the libexec diff
-- [ ] Maintainer runs the new install + apply lines on their Mac and `verify` passes
+- [x] Gate green on ubuntu and macOS CI
+- [x] PR has a security note; human reviews the libexec diff
+- [x] Maintainer runs the new install + apply lines on their Mac and `verify` passes
 
-**Status:** in progress on `fix/0018-pre-public`
+**Status:** done: PR #20 merged (cae2262); maintainer ran install + apply, `verify` passed (2026-12-07)

@@ -31,7 +31,12 @@ SUDO = "/usr/bin/sudo"
 INSTALL = "/usr/bin/install"
 KNOWN_ARTIFACTS = (BLOCK_FILE, PROFILE_FILE)
 LAYERS: tuple[Layer, ...] = (HostsLayer(), BrowsersLayer())
-DEVICE_MANAGEMENT = "System Settings > General > Device Management"
+# Where macOS lists profiles: 15+ first, then older paths (spec 0019).
+DEVICE_MANAGEMENT = (
+    "System Settings > General > Device Management"
+    " (macOS 13–14: System Settings > Privacy & Security > Profiles;"
+    " macOS 11–12: System Preferences > Profiles)"
+)
 
 EXIT_OK, EXIT_CHECK_FAILED, EXIT_USAGE = 0, 1, 2
 
