@@ -2,7 +2,9 @@
 # web-blocker-apply: install, remove or report the web-blocker block in /etc/hosts.
 #
 # Runs as root (ADR-0001 D3). It reads only data, never code: every input line must match
-# LINE_RE, and nothing from the input is echoed or evaluated. Exit codes:
+# LINE_RE, and nothing from the input is echoed or evaluated. `apply` also takes the SHA-256
+# that `web-blocker apply` printed for the file, so an edit made after that is refused
+# (spec 0018). Exit codes:
 #   0 ok · 2 usage or missing input · 3 invalid input · 4 hosts file in an unsafe state
 #
 # Test mode: when run as a non-root user with WEB_BLOCKER_TEST_HOSTS set, it edits that file
@@ -15,6 +17,7 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin
 readonly START='# >>> web-blocker'
 readonly END='# <<< web-blocker'
 readonly MAX_LINES=200000
+readonly MAX_BYTES=$((64 * 1024 * 1024))
 readonly LINE_RE='^(0\.0\.0\.0|::) [a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
 
 if [[ $(id -u) -ne 0 && -n "${WEB_BLOCKER_TEST_HOSTS:-}" ]]; then
@@ -35,7 +38,7 @@ die() {
   exit "$1"
 }
 
-usage() { die 2 "usage: web-blocker-apply apply <hosts-block.txt> | remove | status"; }
+usage() { die 2 "usage: web-blocker-apply apply <hosts-block.txt> <sha256> | remove | status"; }
 
 # Sets REPLY to a new temp file. Call it directly, never inside $(...): a subshell's
 # TMP_FILES+= is lost and the EXIT trap would miss the file (spec 0010).
@@ -69,16 +72,27 @@ strip_block() {
   awk -v s="$START" -v e="$END" '$0 == s { skip = 1; next } $0 == e { skip = 0; next } !skip' "$HOSTS"
 }
 
-# Copy the caller's file first (so it cannot change after validation), then validate the copy.
-# Sets DATA to the validated copy; called directly, like new_tmp.
+# Copy the caller's file first (so it cannot change after the checks), then check the copy:
+# size, the hash `web-blocker apply` printed, then every line. Sets DATA to the checked copy;
+# called directly, like new_tmp.
 read_input() {
-  local src=$1 copy bad
+  local src=$1 want=$2 copy got bad rc=0
+  [[ $want =~ ^[0-9a-f]{64}$ ]] || die 2 "the checksum must be 64 lowercase hex characters"
   [[ -f $src && -r $src ]] || die 2 "input file not found or not readable"
   new_tmp
   copy=$REPLY
-  awk '{ print }' "$src" >"$copy"
+  head -c "$((MAX_BYTES + 1))" "$src" >"$copy"
+  [[ $(wc -c <"$copy") -le $MAX_BYTES ]] || die 3 "input is larger than $MAX_BYTES bytes"
+  got=$(shasum -a 256 "$copy")
+  [[ ${got%% *} == "$want" ]] ||
+    die 3 "input does not match the checksum web-blocker apply printed; run web-blocker apply again"
+  # End the copy with a newline so the closing marker starts on its own line.
+  if [[ -s $copy && $(tail -c 1 "$copy" | wc -l) -eq 0 ]]; then
+    printf '\n' >>"$copy"
+  fi
   [[ $(wc -l <"$copy") -le $MAX_LINES ]] || die 3 "input has more than $MAX_LINES lines"
-  bad=$(grep -Evc "$LINE_RE" "$copy" || true)
+  bad=$(grep -Evc "$LINE_RE" "$copy") || rc=$?
+  [[ $rc -le 1 && $bad =~ ^[0-9]+$ ]] || die 3 "could not check the input lines; nothing changed"
   [[ $bad -eq 0 ]] || die 3 "input has $bad invalid line(s); nothing changed"
   awk '{ n = split($2, label, "."); if (length($2) > 253) bad = 1
          for (i = 1; i <= n; i++) if (length(label[i]) > 63) bad = 1 }
@@ -103,7 +117,9 @@ write_hosts() {
     die 4 "could not replace $HOSTS; it is unchanged"
   fi
   if [[ $TEST_MODE -eq 0 ]]; then
-    if [[ $lock -eq 1 ]]; then chflags schg "$HOSTS"; fi
+    if [[ $lock -eq 1 ]]; then
+      chflags schg "$HOSTS" || die 4 "$HOSTS was written but could not be locked; it is UNLOCKED, run apply again"
+    fi
     dscacheutil -flushcache
     killall -HUP mDNSResponder 2>/dev/null || true
   fi
@@ -114,7 +130,7 @@ cmd_apply() {
   require_root
   check_hosts_file
   check_markers
-  read_input "$1"
+  read_input "$1" "$2"
   data=$DATA
   if [[ ! -e $BACKUP && ! -L $BACKUP ]]; then cp "$HOSTS" "$BACKUP"; fi
   new_tmp
@@ -161,7 +177,7 @@ cmd_status() {
 }
 
 case "${1:-}:$#" in
-  apply:2) cmd_apply "$2" ;;
+  apply:3) cmd_apply "$2" "$3" ;;
   remove:1) cmd_remove ;;
   status:1) cmd_status ;;
   *) usage ;;
