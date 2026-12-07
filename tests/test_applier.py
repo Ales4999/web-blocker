@@ -7,6 +7,7 @@ verified by hand in step 5 (spec 0002).
 import hashlib
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -227,3 +228,21 @@ def test_apply_refuses_oversized_input(hosts: Path, tmp_path: Path) -> None:
     result = run(hosts, "apply", str(block))
     assert result.returncode == 3
     assert hosts.read_text() == BASE
+
+
+# --- spec 0020 ---
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS ACLs")
+def test_apply_refuses_hosts_file_with_allow_acl(hosts: Path, tmp_path: Path) -> None:
+    subprocess.run(["/bin/chmod", "+a", "everyone allow write", str(hosts)], check=True)
+    result = run(hosts, "apply", str(block_file(tmp_path, GOOD)))
+    assert result.returncode == 4
+    assert "ACL" in result.stderr
+    subprocess.run(["/bin/chmod", "-N", str(hosts)], check=True)
+    assert hosts.read_text() == BASE
+
+
+def test_write_ignores_job_control_signals() -> None:
+    text = APPLIER.read_text()
+    assert "trap '' INT TERM HUP TSTP QUIT" in text

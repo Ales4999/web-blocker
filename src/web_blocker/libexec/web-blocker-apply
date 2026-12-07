@@ -57,6 +57,15 @@ check_hosts_file() {
     [[ $(stat -f '%Su:%Sg' "$HOSTS") == root:wheel ]] || die 4 "$HOSTS is not owned by root:wheel"
     (((8#$(stat -f '%Lp' "$HOSTS") & 8#022) == 0)) || die 4 "$HOSTS is group- or world-writable"
   fi
+  # An "allow" ACL entry could let a non-root program add lines that apply then locks in
+  # (spec 0020). macOS only; fail closed if ls can't list it.
+  if [[ $OSTYPE == darwin* ]]; then
+    local listing
+    listing=$(/bin/ls -lde "$HOSTS") || die 4 "could not read the ACL of $HOSTS"
+    if [[ -n $(awk 'NR > 1 && / allow /' <<<"$listing") ]]; then
+      die 4 "$HOSTS has an ACL entry that grants access; remove it (chmod -N $HOSTS) and run again"
+    fi
+  fi
 }
 
 # Zero or one START...END pair, in that order; anything else is left for a human to fix.
@@ -105,7 +114,7 @@ read_input() {
 # here on so the unlock-rename-lock steps can't be cut short (spec 0014).
 write_hosts() {
   local content=$1 lock=$2 was_locked=0
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP TSTP QUIT # no stop or quit between unlock and lock (spec 0020)
   chmod 644 "$content"
   if [[ $TEST_MODE -eq 0 ]]; then
     chown root:wheel "$content"

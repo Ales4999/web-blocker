@@ -81,7 +81,7 @@ Run `web-blocker verify`. Each line is `ok` or `FAIL` with a detail; the last li
 Policies reach a browser on its next start; ask the user to quit and reopen it, then test a blocked site.
 
 ## Undo
-Run `web-blocker rollback`. It changes nothing; it prints the two steps the user runs: the `sudo … remove` line and removing the profile in Device Management.
+Run `web-blocker rollback`. It changes nothing; it prints the two steps the user runs: the `sudo … remove` line and removing the profile in Device Management. If it exits 2 it printed only the profile step: relay its message (the root script or its folder can't be trusted, see docs/hardening.md section 6); never write the `sudo` line yourself.
 
 ## Exit codes
 `0` ok · `1` `verify` found a failing check · `2` usage, config or import error (every error is printed on its own line; fix the config and rerun).

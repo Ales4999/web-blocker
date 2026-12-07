@@ -204,10 +204,10 @@ def _install_lines_for(h: Harness, installed: Path, capsys: pytest.CaptureFixtur
     return "/usr/bin/install -o root" in capsys.readouterr().out
 
 
-def test_symlinked_applier_is_reinstalled(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+def test_symlinked_applier_is_refused(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     link = h.tmp / "link"
-    link.symlink_to(_installed_copy(h))
-    assert _install_lines_for(h, link, capsys)
+    link.symlink_to(_installed_copy(h))  # spec 0020: refused, no longer reinstalled over
+    assert not _install_lines_for(h, link, capsys)
 
 
 def test_hard_linked_applier_is_reinstalled(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
@@ -328,10 +328,62 @@ def test_verify_exit_0_when_everything_landed(h: Harness) -> None:
 def test_rollback_prints_steps_and_writes_nothing(
     h: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    installed = _installed_copy(h)
     before = sorted(h.tmp.rglob("*"))
-    assert h.run("rollback") == 0
+    assert h.run("rollback", installed=installed) == 0
     out = capsys.readouterr().out
     assert f"/usr/bin/sudo {INSTALLED_APPLIER} remove" in out
     assert "web-blocker: browser policies" in out
     assert sorted(h.tmp.rglob("*")) == before
     assert h.opened == []
+
+
+# --- spec 0020: rollback and reinstall paths, printed names ---
+
+
+def test_rollback_refuses_root_line_when_install_dir_unsafe(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.unsafe = Path("/usr/local")
+    assert h.run("rollback", installed=_installed_copy(h)) == 2
+    captured = capsys.readouterr()
+    assert "remove" not in captured.out
+    assert "browser policies" in captured.out  # the profile step is still shown
+    assert "/usr/local" in captured.err
+
+
+@pytest.mark.parametrize("kind", ["missing", "writable", "symlink"])
+def test_rollback_refuses_untrusted_applier(
+    h: Harness, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    installed = h.tmp / "missing-applier"
+    if kind == "writable":
+        installed = _installed_copy(h)
+        installed.chmod(0o777)
+    elif kind == "symlink":
+        installed = h.tmp / "link"
+        installed.symlink_to(_installed_copy(h))
+    assert h.run("rollback", installed=installed) == 2
+    captured = capsys.readouterr()
+    assert "remove" not in captured.out
+    assert str(installed) in captured.err
+
+
+def test_rollback_accepts_older_trusted_applier(h: Harness) -> None:
+    old = h.tmp / "old"
+    old.write_text("#!/bin/sh\n# older release\n")
+    assert h.run("rollback", installed=old) == 0  # an older applier can still remove
+
+
+def test_apply_refuses_when_installed_path_is_not_a_file(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = h.tmp / "dir"
+    target.mkdir()
+    link = h.tmp / "link"
+    link.symlink_to(target)  # `install` would copy into the folder, leaving the link
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open", installed=link) == 2
+    captured = capsys.readouterr()
+    assert "/usr/bin/install" not in captured.out
+    assert " apply " not in captured.out
+    assert str(link) in captured.err
