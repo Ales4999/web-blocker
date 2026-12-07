@@ -12,9 +12,9 @@
   - #7 (M) A run that prints install lines prints no apply line; the next `web-blocker apply` checks the installed copy first. A failed install can't lead the admin to run the old file.
   - #8 (M) The applier also checks `/private/etc`, `/private` and `/`: root-owned, no group/other write, not a symlink, no allow ACL (exit 4). Test mode checks the ACL of its own folder.
   - #9 (M) Config and import error text is printed with control characters escaped.
-- Docs: hardening.md (sections on printed lines and 6), SKILL.md build and rollback steps.
+- Docs: hardening.md (sections on printed lines and 6), SKILL.md build and rollback steps, README (two-run install, rollback refusal, exit codes; added after #21 merged).
 
-**Out of scope:** README wording for the rollback refusal and the two-run install (#7) (README lines are being changed in #21; follow-up after it merges). Codex M2 from 0018 (FIFO, accepted, C-17).
+**Out of scope:** Codex M2 from 0018 (FIFO, accepted, C-17).
 
 **Acceptance criteria:**
 - [x] Red-first tests for #1, #2, #4 (macOS), #5, #6, #7, #8 (macOS), #9; #3 and #8 root mode pinned by source tests

@@ -47,7 +47,7 @@ With `[dns] provider` set, listed browsers send every lookup to that provider ov
 - Sites you listed stay blocked in these browsers regardless of DNS: the profile's URL rules act before any lookup.
 
 ## 5. What an admin can still undo
-- Remove the profile (System Settings > General > Device Management): browser layers off after a browser restart.
+- Remove the profile (System Settings > General > Device Management (macOS 13–14: System Settings > Privacy & Security > Profiles; macOS 11–12: System Preferences > Profiles)): browser layers off after a browser restart.
 - Run the applier's `remove`, or clear `schg` and edit `/etc/hosts` by hand: hosts layer off.
 - Turn off Screen Time with its passcode.
 - Use another browser not in the config, another device, or a VPN with its own DNS.

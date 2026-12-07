@@ -432,3 +432,15 @@ def test_config_errors_escape_control_characters(
     err = capsys.readouterr().err
     assert not any(line.startswith("sudo") for line in err.splitlines())
     assert "\\nsudo" in err
+
+
+@pytest.mark.parametrize("command", ["apply", "rollback"])
+def test_profile_step_names_every_macos_path(
+    h: Harness, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    args = ("apply", "--build-dir", str(h.build), "--no-open") if command == "apply" else (command,)
+    h.run(*args)
+    out = capsys.readouterr().out
+    assert "System Settings > General > Device Management" in out  # macOS 15+
+    assert "System Settings > Privacy & Security > Profiles" in out  # macOS 13-14 (spec 0019)
+    assert "System Preferences > Profiles" in out  # macOS 11-12
