@@ -246,3 +246,22 @@ def test_apply_refuses_hosts_file_with_allow_acl(hosts: Path, tmp_path: Path) ->
 def test_write_ignores_job_control_signals() -> None:
     text = APPLIER.read_text()
     assert "trap '' INT TERM HUP TSTP QUIT" in text
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS ACLs")
+def test_apply_refuses_hosts_folder_with_allow_acl(hosts: Path, tmp_path: Path) -> None:
+    folder = hosts.parent
+    grant = "everyone allow add_file,delete_child"
+    subprocess.run(["/bin/chmod", "+a", grant, str(folder)], check=True)
+    try:
+        result = run(hosts, "apply", str(block_file(tmp_path, GOOD)))
+    finally:
+        subprocess.run(["/bin/chmod", "-N", str(folder)], check=True)
+    assert result.returncode == 4
+    assert "ACL" in result.stderr
+    assert hosts.read_text() == BASE
+
+
+def test_root_mode_checks_every_folder_above_hosts() -> None:
+    text = APPLIER.read_text()
+    assert "/private/etc /private /" in text

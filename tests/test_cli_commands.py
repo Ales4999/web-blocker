@@ -127,9 +127,15 @@ def test_apply_prints_quoted_sudo_lines(h: Harness, capsys: pytest.CaptureFixtur
     out = capsys.readouterr().out
     block = shlex.quote(str(build / BLOCK_FILE))
     digest = hashlib.sha256((build / BLOCK_FILE).read_bytes()).hexdigest()
-    assert f"/usr/bin/sudo {INSTALLED_APPLIER} apply {block} {digest}" in out
+    assert f"/usr/bin/sudo {INSTALLED_APPLIER} apply {block} {digest}" not in out  # missing
     assert "Device Management" in out
-    assert "/usr/bin/sudo /usr/bin/install -o root -g wheel -m 755" in out  # applier missing
+    assert "/usr/bin/sudo /usr/bin/install -o root -g wheel -m 755" in out
+    current = h.tmp / "installed"
+    current.write_bytes(APPLIER.read_bytes())
+    main(
+        ["apply", "--config", str(h.config), "--build-dir", str(build), "--no-open"], h.env(current)
+    )
+    assert f"/usr/bin/sudo {INSTALLED_APPLIER} apply {block} {digest}" in capsys.readouterr().out
 
 
 def test_apply_skips_install_line_when_applier_current(
@@ -387,3 +393,42 @@ def test_apply_refuses_when_installed_path_is_not_a_file(
     assert "/usr/bin/install" not in captured.out
     assert " apply " not in captured.out
     assert str(link) in captured.err
+
+
+# --- spec 0020, Codex round 3 ---
+
+
+def test_install_run_prints_no_apply_line(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open") == 0
+    out = capsys.readouterr().out
+    assert "/usr/bin/install -o root" in out
+    assert f"{INSTALLED_APPLIER} apply" not in out
+    assert "web-blocker apply again" in out
+    assert "web-blocker verify" not in out
+
+
+def test_apply_refuses_package_applier_with_allow_acl(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.acl = {APPLIER}
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open") == 2
+    captured = capsys.readouterr()
+    assert "/usr/bin/install" not in captured.out
+    assert "ACL" in captured.err and str(APPLIER) in captured.err
+
+
+def test_package_applier_acl_ignored_when_installed_copy_current(h: Harness) -> None:
+    h.acl = {APPLIER}
+    current = h.tmp / "installed"
+    current.write_bytes(APPLIER.read_bytes())
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open", installed=current) == 0
+
+
+def test_config_errors_escape_control_characters(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.config.write_text(CONFIG + '\n"x\\nsudo rm -rf /" = 1\n')
+    assert h.run("apply", "--build-dir", str(h.build), "--no-open") == 2
+    err = capsys.readouterr().err
+    assert not any(line.startswith("sudo") for line in err.splitlines())
+    assert "\\nsudo" in err

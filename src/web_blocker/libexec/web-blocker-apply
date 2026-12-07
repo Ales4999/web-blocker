@@ -57,14 +57,29 @@ check_hosts_file() {
     [[ $(stat -f '%Su:%Sg' "$HOSTS") == root:wheel ]] || die 4 "$HOSTS is not owned by root:wheel"
     (((8#$(stat -f '%Lp' "$HOSTS") & 8#022) == 0)) || die 4 "$HOSTS is group- or world-writable"
   fi
-  # An "allow" ACL entry could let a non-root program add lines that apply then locks in
-  # (spec 0020). macOS only; fail closed if ls can't list it.
-  if [[ $OSTYPE == darwin* ]]; then
-    local listing
-    listing=$(/bin/ls -lde "$HOSTS") || die 4 "could not read the ACL of $HOSTS"
-    if [[ -n $(awk 'NR > 1 && / allow /' <<<"$listing") ]]; then
-      die 4 "$HOSTS has an ACL entry that grants access; remove it (chmod -N $HOSTS) and run again"
+  refuse_allow_acl "$HOSTS"
+  # Whoever can add or remove entries in a folder above the hosts file could swap it or a
+  # staging copy (spec 0020). Test mode checks only the ACL of its own folder.
+  local dirs=(/private/etc /private /) d
+  [[ $TEST_MODE -eq 1 ]] && dirs=("$TMP_DIR")
+  for d in "${dirs[@]}"; do
+    [[ -d $d && ! -L $d ]] || die 4 "$d is not a folder"
+    if [[ $TEST_MODE -eq 0 ]]; then
+      [[ $(stat -f '%Su' "$d") == root ]] || die 4 "$d is not owned by root"
+      (((8#$(stat -f '%Lp' "$d") & 8#022) == 0)) || die 4 "$d is group- or world-writable"
     fi
+    refuse_allow_acl "$d"
+  done
+}
+
+# An "allow" ACL entry could let a non-root program change what apply then locks in
+# (spec 0020). macOS only; fail closed if ls can't list it.
+refuse_allow_acl() {
+  [[ $OSTYPE == darwin* ]] || return 0
+  local listing
+  listing=$(/bin/ls -lde "$1") || die 4 "could not read the ACL of $1"
+  if [[ -n $(awk 'NR > 1 && / allow /' <<<"$listing") ]]; then
+    die 4 "$1 has an ACL entry that grants access; remove it (chmod -N $1) and run again"
   fi
 }
 

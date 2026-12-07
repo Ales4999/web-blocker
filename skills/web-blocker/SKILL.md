@@ -68,7 +68,7 @@ Run `web-blocker import update`. It downloads the pinned StevenBlack files and c
 
 ### 5. Build the block
 Run `web-blocker apply`. It writes the generated files to its build folder, opens the profile so System Settings shows it, and prints the human steps. Relay those steps to the user exactly as printed:
-1. If shown, the two `/usr/bin/sudo /usr/bin/install …` lines that create `/usr/local/sbin` and install the root applier.
+1. If shown, the two `/usr/bin/sudo /usr/bin/install …` lines that create `/usr/local/sbin` and install the root applier. That run prints no apply line: once the user has run them, run `web-blocker apply` again, which checks the installed copy and then prints the line below.
 2. `/usr/bin/sudo /usr/local/sbin/web-blocker-apply apply <file> <sha256>` to write the hosts block. The hash binds the line to the file `apply` just built: if the applier reports a checksum mismatch, run `web-blocker apply` again and relay the new line; never edit the hash.
 3. Approve the profile in System Settings > General > Device Management.
 

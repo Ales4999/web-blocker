@@ -132,8 +132,13 @@ def _config(path: Path) -> Config | None:
         print(f"config not found: {path.expanduser()}", file=sys.stderr)
     except ConfigError as exc:
         for error in exc.errors:
-            print(f"config error: {error}", file=sys.stderr)
+            print(f"config error: {_shown(error)}", file=sys.stderr)
     return None
+
+
+def _shown(text: str) -> str:
+    """Escape control characters so config text can't forge printed lines (spec 0020)."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
 
 
 def _load(path: Path, with_imports: bool = True) -> BlockPlan | None:
@@ -147,10 +152,10 @@ def _load(path: Path, with_imports: bool = True) -> BlockPlan | None:
             imported, _ = imports.load_imported(cfg.imports, imports.default_cache_dir())
         return compile_plan(cfg, imported)
     except imports.ImportFailed as exc:
-        print(f"import error: {exc}", file=sys.stderr)
+        print(f"import error: {_shown(str(exc))}", file=sys.stderr)
     except ConfigError as exc:
         for error in exc.errors:
-            print(f"config error: {error}", file=sys.stderr)
+            print(f"config error: {_shown(error)}", file=sys.stderr)
     return None
 
 
@@ -241,6 +246,7 @@ def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
     print(f"Wrote {len(artifacts)} artifact(s) to {build}")
     steps: list[str] = []
     refused: str | None = None
+    install_first = False
     applier = shlex.quote(str(INSTALLED_APPLIER))  # printed path; env's is only read
     for artifact in artifacts:
         path = build / artifact.relpath
@@ -249,13 +255,24 @@ def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
             if refused is not None:
                 continue
             if not _applier_current(env.installed_applier, env):
+                # install copies the source's ACL to the root copy (spec 0020).
+                if env.acl_allows(APPLIER):
+                    refused = (
+                        f"{APPLIER} has an ACL entry that grants access, and install would"
+                        f" copy it to {INSTALLED_APPLIER}; remove it (chmod -N {APPLIER})"
+                    )
+                    continue
                 folder = shlex.quote(str(INSTALLED_APPLIER.parent))
                 steps.append(
                     "Install or update the root applier (once per release):\n"
                     f"  {SUDO} {INSTALL} -d -o root -g wheel -m 755 {folder}\n"
                     f"  {SUDO} {INSTALL} -o root -g wheel -m 755"
-                    f" {shlex.quote(str(APPLIER))} {applier}"
+                    f" {shlex.quote(str(APPLIER))} {applier}\n"
+                    "  Then run web-blocker apply again: it checks the installed copy"
+                    " before it prints the line that runs it."
                 )
+                install_first = True  # no apply line until a rerun sees the new copy
+                continue
             digest = hashlib.sha256(artifact.content).hexdigest()
             steps.append(
                 "Apply the hosts block:\n"
@@ -275,6 +292,8 @@ def cmd_apply(plan: BlockPlan, build: Path, no_open: bool, env: Env) -> int:
     if refused is not None:
         _refuse(refused)
         return EXIT_USAGE
+    if install_first:
+        return EXIT_OK
     print("\nThen run: web-blocker verify")
     return EXIT_OK
 
