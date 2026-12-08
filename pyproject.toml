@@ -1,6 +1,6 @@
 [project]
 name = "web-blocker"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Layered website blocking for macOS: /etc/hosts plus Firefox- and Chromium-family enterprise policy profiles, from one TOML config."
 readme = "README.md"
 requires-python = ">=3.11"   # tomllib

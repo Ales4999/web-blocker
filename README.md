@@ -1,6 +1,6 @@
 # web-blocker
 
-**Status: pre-release (0.1.0.dev). Works end to end; the install guide is still being tested on a fresh account.**
+**Status: 0.1.0, first release. Works end to end on macOS 26 with Zen and Chrome; the install guide has not yet been tested on a fresh account.**
 
 Layered website blocking for macOS, built from one TOML config. You list what to block; `web-blocker` generates:
 
