@@ -11,7 +11,11 @@ Between `web-blocker apply` and the `sudo` lines you paste, a program running as
 - The printed lines start with `/usr/bin/sudo` and `/usr/bin/install`, so a shell alias or an earlier folder in your `PATH` can't stand in for them.
 - The apply line ends with the SHA-256 of the hosts block it just built. The applier refuses a file whose hash differs, so an edit made after `apply` changes nothing.
 
-What no printed command can defend against: a program running as you can change your shell's startup files or the installed web-blocker package itself, and then print whatever it likes. Keep the package where only you install it, and read each line before you paste it.
+What no printed command can defend against: a program running as you can change your shell's startup files or the installed web-blocker package itself, and then print whatever it likes. The same goes for two narrower cases:
+- Between `apply` and your install line, it can add an ACL to the package's copy of the root script; `install` copies that ACL to the root-owned copy, which could let it change that copy later. The check in `apply` only sees the state at the time it runs.
+- Between the first and second `apply`, it can edit your config (for example, add a site to `[allow]`); the second run then prints a valid line for the weaker block. It could edit the config before the first run just as well.
+
+Keep the package and your config where only you change them, read each line before you paste it, and run `web-blocker verify` afterwards.
 - Never run the lines with `sudo -E`: it passes your environment to root.
 - When System Settings asks you to approve the profile, read its payload list. It should show only browser policies for the browsers in your config.
 
