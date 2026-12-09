@@ -11,6 +11,7 @@ Gate (run before every commit): `uv run ruff check . && uv run ruff format --che
 6. At most 3 review rounds, then the human triages what's left (fix, accept as known, new spec). Spec gaps go back to the human; don't patch around the spec in code.
 7. When handing off, the lead records the worktree, branch, pending edits, last check and next action in `HANDOFF.md`. The incoming tool resumes from that record.
 8. Agents may push their branch and open a PR with test evidence; reviewers post findings as a PR review. Only the human merges into `main`: never run `gh pr merge`, never push to `main`/`master` (hooks/pre-push blocks it), never bypass hooks with `--no-verify`.
+9. CI runner outage: if the required `macos` check ends *cancelled* with "not acquired by Runner of type hosted" (GitHub's macOS capacity, not a test failure), rerun it first. If it keeps failing and the same commit passed `macos` on its push run, the human may merge with `gh pr merge <n> --squash --admin`: ruleset protect-main lets the repo admin role bypass on pull requests only. Agents never use the bypass; they report the stall and hand off.
 
 ## Don't
 Never run `sudo`, install profiles, or touch `/etc/hosts` or the live block: those are human steps (ADR-0001 D3). Runtime stays stdlib-only. Changes under `libexec/` (root-run) need a security note in the PR and the human's review.
