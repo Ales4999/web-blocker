@@ -18,7 +18,7 @@ Every command below goes in Terminal (Applications > Utilities > Terminal).
 
 ## Install
 ```sh
-git clone https://github.com/Ales4999/web-blocker.git
+git clone https://github.com/al-espinosa/web-blocker.git
 cd web-blocker
 uv tool install .
 web-blocker --version
